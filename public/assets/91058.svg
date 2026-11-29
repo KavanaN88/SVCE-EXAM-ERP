@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="40.3337" height="41.1919" viewBox="0 0 40.3337 41.1919" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Avatar">
+<ellipse cx="20.1669" cy="20.5959" rx="20.1669" ry="20.5959" fill="#E9DFD1"/>
+<mask id="stroke0_0_1091" fill="white">
+<path d="M40.3337 20.5959C40.3337 31.9708 31.3047 41.1919 20.1669 41.1919C9.02901 41.1919 0 31.9708 0 20.5959C0 9.22112 9.02901 0 20.1669 0C31.3047 0 40.3337 9.22112 40.3337 20.5959Z"/>
+</mask>
+<ellipse cx="20.1669" cy="20.5959" rx="20.1669" ry="20.5959" stroke-width="1.20143" stroke="#FFD3BD" mask="url(#stroke0_0_1091)"/>
+</g>
+</svg>

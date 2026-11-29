@@ -1,0 +1,61 @@
+/* Hall Ticket module — page-specific layout only.
+   All tokens, shared components, and base resets live in src/index.css */
+
+/* ── Action toolbar ──────────────────────────────────────────────────────── */
+.ht-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+/* ── Workspace two-column layout ─────────────────────────────────────────── */
+.ht-workspace {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .ht-workspace { grid-template-columns: 1fr; }
+  .ht-right { order: -1; }   /* Preview above table on narrow screens */
+}
+
+.ht-left,
+.ht-right {
+  min-width: 0;
+}
+
+/* ── Students panel extras ───────────────────────────────────────────────── */
+.ht-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sand);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  margin-left: 8px;
+}
+
+.ht-row-active td { background: color-mix(in srgb, var(--accent) 10%, transparent) !important; }
+.ht-row-selected { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* ── Preview panel ───────────────────────────────────────────────────────── */
+.ht-preview-panel .ht-ticket-frame {
+  padding: 16px;
+  overflow-x: auto;
+}
+
+.ht-preview-modal {
+  width: min(760px, 96vw);
+}
+
+/* ── Students panel: independent vertical scroll ─────────────────────────── */
+.ht-students-panel .table-wrap {
+  max-height: 400px;
+  overflow-y: auto;
+}
