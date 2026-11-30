@@ -1,0 +1,31 @@
+{
+  "id": "FEAT-004",
+  "type": "chore",
+  "description": "Final verification pass: run all backend node --check commands, run npx tsc --noEmit, start the backend and execute every Invoke-RestMethod smoke test from the brief, then write the implementation summary to .agents/tasks/final-summary.md listing every modified file, new file, new API endpoint, DB table added, and test results.",
+  "status": "completed",
+  "steps": [
+    "1. Run node --check on every modified backend file: backend/src/db/schema.js, backend/src/db/seed.js, backend/src/routes/dashboard.js, backend/src/routes/eligibility.js, backend/src/routes/admin.js, backend/src/index.js. Record pass/fail.",
+
+    "2. Run npx tsc --noEmit in c:\\Users\\kavan\\Downloads\\EXAM-MODULE-main\\EXAM-MODULE-main. Record result.",
+
+    "3. Start the backend (cd backend && node src/index.js) — verify no startup crash, confirm new tables created in schema init log.",
+
+    "4. Execute smoke tests (record each result):\n   - Invoke-RestMethod GET http://localhost:8080/api/v1/notifications\n   - Invoke-RestMethod GET 'http://localhost:8080/api/v1/eligibility/records?department=CSE&semester=3'\n   - Invoke-RestMethod GET 'http://localhost:8080/api/v1/eligibility/summary?department=CSE&semester=3'\n   - Invoke-RestMethod GET http://localhost:8080/api/v1/admin/duplicates\n   - Invoke-RestMethod GET http://localhost:8080/api/v1/dashboard/timeline\n   - Invoke-RestMethod GET 'http://localhost:8080/api/v1/eligibility/1/documents'\n   - $body=@{newStatus='Eligible';reason='Test';changedBy='Exam Cell'}|ConvertTo-Json; Invoke-RestMethod -Method PATCH -Uri 'http://localhost:8080/api/v1/eligibility/999/999/status' -Body $body -ContentType application/json  (expect 404, not 500)",
+
+    "5. Write c:\\Users\\kavan\\Downloads\\EXAM-MODULE-main\\EXAM-MODULE-main\\.agents\\tasks\\final-summary.md with sections: Modified Files, New Files, New API Endpoints, New Database Tables, TypeScript Check Result, Backend Syntax Check Result, API Smoke Test Results."
+  ],
+  "acceptance_criteria": [
+    "All node --check commands exit 0",
+    "npx tsc --noEmit exits 0",
+    "Backend starts without errors",
+    "All 7 smoke test endpoints return non-500 responses",
+    "final-summary.md written with all required sections"
+  ],
+  "verification": [
+    "node --check backend/src/db/schema.js && node --check backend/src/db/seed.js && node --check backend/src/routes/dashboard.js && node --check backend/src/routes/eligibility.js && node --check backend/src/routes/admin.js && node --check backend/src/index.js",
+    "npx tsc --noEmit",
+    "cat .agents/tasks/final-summary.md"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

@@ -176,6 +176,14 @@ export function DashboardPage() {
                   <span className="dash-tl-dow">{item.weekday}</span>
                 </div>
                 <span className="dash-tl-label">{item.title}</span>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  style={{ marginLeft: 'auto', fontSize: 11 }}
+                  onClick={() => { setTimeline(true); setTimeout(() => startEdit(item), 50) }}
+                  title="Edit this event"
+                >
+                  Edit
+                </button>
               </div>
             ))}
             {!timelineShort.length && (

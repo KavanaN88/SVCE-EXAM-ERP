@@ -5,6 +5,7 @@
  */
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import {
   AcademicYearSelect,
   Button,
@@ -47,14 +48,17 @@ function determineStatus(attendance: number, internal: number): Pick<Student, 's
 }
 
 export function EligibilityView() {
+  const [searchParams] = useSearchParams()
+  const urlSearch = searchParams.get('search') ?? ''
+
   const [records, setRecords]       = useState<Student[]>([])
   const [loading, setLoading]       = useState(false)
   const [department, setDepartment] = useState('CSE')
   const [semester, setSemester]    = useState(3)
   const [subject, setSubject]      = useState('All Subjects')
   const [eligibility, setEligibility] = useState('All')
-  const [search, setSearch]        = useState('')
-  const [searchDebounced, setSearchDebounced] = useState('')
+  const [search, setSearch]        = useState(urlSearch)
+  const [searchDebounced, setSearchDebounced] = useState(urlSearch)
   const [academicYear, setAcademicYear] = useState('2025–26')
   const [page, setPage]            = useState(1)
   const [importOpen, setImportOpen] = useState(false)
@@ -92,6 +96,14 @@ export function EligibilityView() {
       setSearchDebounced(e.target.value)
     }, 400)
   }
+
+  /* Sync search from URL param (global search bar) */
+  useEffect(() => {
+    if (urlSearch) {
+      setSearch(urlSearch)
+      setSearchDebounced(urlSearch)
+    }
+  }, [urlSearch])
 
   /* ── F5 clear filters ─────────────────────────────────────────────────── */
   const clearFilters = () => {

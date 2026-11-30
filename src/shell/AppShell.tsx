@@ -45,6 +45,7 @@ export function AppShell() {
   const [logoutOpen, setLogoutOpen]   = useState(false)
   const [toast, setToast]             = useState('')
   const [notifications, setNotifications] = useState<Notification[]>([])
+  const [searchQuery, setSearchQuery] = useState('')
 
   const notifRef   = useRef<HTMLDivElement>(null)
   const profileRef = useRef<HTMLDivElement>(null)
@@ -97,7 +98,18 @@ export function AppShell() {
         {/* Search */}
         <label className="shell-search">
           <Search size={16} />
-          <input aria-label="Search" placeholder="Search…" />
+          <input
+            aria-label="Search"
+            placeholder="Search USN / name…"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && searchQuery.trim()) {
+                navigate(`/data?search=${encodeURIComponent(searchQuery.trim())}`)
+                setSearchQuery('')
+              }
+            }}
+          />
           <kbd>⌘ K</kbd>
         </label>
 

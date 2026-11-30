@@ -1,0 +1,7 @@
+{
+  "task_id": "task-eligibility-module-improvements",
+  "task_description": "Improve SVCE Exam ERP eligibility module: fix search bar, wire notifications, add timeline edit, make analytics dynamic, fix filter dropdowns, add medical document viewer, add duplicate detection, and add change-eligibility-status workflow. All features connect to real PostgreSQL; no mock data; existing UI/layout preserved.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004"],
+  "blocked_reason": null
+}
