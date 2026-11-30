@@ -256,6 +256,15 @@ async function seed() {
       ('2026-12-05','Final Date to Distribute Hall Tickets','Complete hall ticket distribution by this date.',TRUE)`,
   )
 
+  // ── Notifications (seed only if table is empty) ───────────────────────
+  const { rows: notifCount } = await query('SELECT COUNT(*)::int AS c FROM notification')
+  if (notifCount[0].c === 0) {
+    await query(`INSERT INTO notification (title, body, link_type, link_id, is_read) VALUES
+      ('Student Eligibility Updated', 'Several students in CSE Sem 3 have pending eligibility review.', 'eligibility', NULL, FALSE),
+      ('Medical Review Pending', '5 students require medical certificate submission.', 'eligibility', NULL, FALSE),
+      ('Hall Ticket Generation Due', 'Hall ticket generation deadline is approaching.', 'hallticket', NULL, FALSE)`)
+  }
+
   console.log('[seed] database seeded successfully')
 }
 

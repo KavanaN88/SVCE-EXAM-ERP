@@ -1,0 +1,42 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "Schema additions + backend new routes: add notification, medical_document, eligibility_status_log tables to schema.js; add notification seed rows to seed.js; add GET/PATCH /api/v1/notifications routes to dashboard.js; add PATCH /api/v1/dashboard/timeline/:id; add GET /api/v1/eligibility/:studentId/documents and POST /api/v1/eligibility/:studentId/documents; add GET /api/v1/admin/duplicates and new adminRouter in index.js; add PATCH /api/v1/eligibility/:studentId/:subjectId/status. These are all backend-only changes and must all be stable before frontend FEAT-002 and FEAT-003 begin.",
+  "status": "completed",
+  "steps": [
+    "1. In backend/src/db/schema.js: append three CREATE TABLE IF NOT EXISTS blocks BEFORE the closing backtick of the DDL string:\n   a. notification(notification_id IDENTITY PK, title VARCHAR(200) NOT NULL, body TEXT, link_type VARCHAR(50), link_id INTEGER, is_read BOOLEAN DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)\n   b. medical_document(doc_id IDENTITY PK, student_id INTEGER NOT NULL REFERENCES student(student_id), subject_id INTEGER REFERENCES subject(subject_id), file_name VARCHAR(200) NOT NULL, file_type VARCHAR(50), file_data BYTEA, uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by_admin_id INTEGER REFERENCES admin(admin_id))\n   c. eligibility_status_log(log_id IDENTITY PK, student_id NOT NULL REFERENCES student(student_id), subject_id NOT NULL REFERENCES subject(subject_id), old_status VARCHAR(50), new_status VARCHAR(50) NOT NULL, reason TEXT, changed_by VARCHAR(100), changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)\n   Run: node --check backend/src/db/schema.js",
+
+    "2. In backend/src/db/seed.js: at the VERY END of the seed() function (after the final console.log), add a block that seeds notification rows ONLY if the notification table is empty. Seed 3 rows with meaningful titles, bodies, link_type values ('eligibility','eligibility','hallticket'), link_id values (null is acceptable), is_read=FALSE. Run: node --check backend/src/db/seed.js",
+
+    "3. In backend/src/routes/dashboard.js: add two new routes BEFORE module.exports:\n   a. GET /notifications — SELECT notification_id AS id, title, body, link_type, link_id, is_read, created_at FROM notification WHERE is_read=FALSE ORDER BY created_at DESC. Returns array.\n   b. PATCH /notifications/:id/read — UPDATE notification SET is_read=TRUE WHERE notification_id=$1 RETURNING *. If no row updated return 404 {error:'NOT_FOUND'}.\n   c. PATCH /timeline/:id — validate body has at least title (non-empty string) and event_date (valid date string). Check row exists (SELECT event_id FROM timeline_event WHERE event_id=$1). UPDATE timeline_event SET title=$2, description=$3, event_date=$4 WHERE event_id=$1 RETURNING *. Return updated row formatted with fmtDate().\n   Also update the GET /timeline route to include event_id in the SELECT and response so the frontend can pass it back for PATCH.\n   Run: node --check backend/src/routes/dashboard.js",
+
+    "4. In backend/src/routes/eligibility.js: add three new routes BEFORE the final module.exports:\n   a. GET /:studentId/documents — SELECT doc_id, file_name, file_type, uploaded_at FROM medical_document WHERE student_id=$1 ORDER BY uploaded_at DESC. Returns array.\n   b. POST /:studentId/documents — use existing multer (storage: memoryStorage, limit 10MB). upload.single('file') middleware. INSERT INTO medical_document(student_id, file_name, file_type, file_data, uploaded_by_admin_id) VALUES($1,$2,$3,$4,$5). file_name from req.file.originalname, file_type from req.file.mimetype, file_data from req.file.buffer. uploaded_by_admin_id from req.body.adminId (optional, cast to int or null). Return the new doc_id, file_name, file_type, uploaded_at.\n   c. PATCH /:studentId/:subjectId/status — body: { newStatus, reason, changedBy }. Validate: studentId and subjectId are integers; newStatus is one of 'Eligible','Medical Review','Not Eligible'; reason is a non-empty string. Use a DB transaction (pool.connect() -> client.query -> client.release()): (i) SELECT e.ct_status, e.hod_status FROM eligibility_list e WHERE e.student_id=$1 AND e.subject_id=$2 FOR UPDATE; if no row return 404. (ii) derive old_status using deriveStatus(); (iii) map newStatus to ct_status/hod_status/approved_at: 'Eligible'->(Approved,Approved,NOW()); 'Medical Review'->(Pending,Pending,NULL); 'Not Eligible'->(Rejected,Rejected,NULL). (iv) UPDATE eligibility_list SET ct_status=$3,hod_status=$4,approved_at=$5,remarks=$6 WHERE student_id=$1 AND subject_id=$2. (v) INSERT INTO eligibility_status_log(student_id,subject_id,old_status,new_status,reason,changed_by) VALUES. (vi) COMMIT. Return {success:true,newStatus,oldStatus}.\n   Run: node --check backend/src/routes/eligibility.js",
+
+    "5. Create backend/src/routes/admin.js: new Express router with GET /duplicates — run two queries: (i) SELECT usn, COUNT(*)::int AS count, array_agg(student_id) AS student_ids, array_agg(full_name) AS names FROM student GROUP BY usn HAVING COUNT(*) > 1 ORDER BY count DESC; (ii) SELECT admission_no, COUNT(*)::int AS count, array_agg(student_id) AS student_ids, array_agg(full_name) AS names FROM student GROUP BY admission_no HAVING COUNT(*) > 1 ORDER BY count DESC. Return { usnDuplicates: rows1, admissionNoDuplicates: rows2 }. module.exports = router.\n   Run: node --check backend/src/routes/admin.js",
+
+    "6. In backend/src/index.js: add const adminRouter = require('./routes/admin') and app.use('/api/v1/admin', adminRouter) after the existing route registrations.\n   Run: node --check backend/src/index.js"
+  ],
+  "acceptance_criteria": [
+    "node --check passes for backend/src/db/schema.js, backend/src/db/seed.js, backend/src/routes/dashboard.js, backend/src/routes/eligibility.js, backend/src/routes/admin.js, backend/src/index.js",
+    "GET /api/v1/dashboard/timeline response includes event_id field on each item",
+    "GET /api/v1/notifications returns array (may be empty if DB not restarted yet)",
+    "GET /api/v1/admin/duplicates returns { usnDuplicates: [], admissionNoDuplicates: [] } on clean seed data",
+    "GET /api/v1/eligibility/1/documents returns [] or array without 500 error",
+    "PATCH /api/v1/eligibility/1/1/status with invalid body returns 400"
+  ],
+  "verification": [
+    "node --check backend/src/db/schema.js",
+    "node --check backend/src/db/seed.js",
+    "node --check backend/src/routes/dashboard.js",
+    "node --check backend/src/routes/eligibility.js",
+    "node --check backend/src/routes/admin.js",
+    "node --check backend/src/index.js",
+    "Start backend: cd backend && node src/index.js (check no startup errors; new tables created)",
+    "Invoke-RestMethod GET http://localhost:8080/api/v1/notifications",
+    "Invoke-RestMethod GET http://localhost:8080/api/v1/dashboard/timeline  (check event_id present)",
+    "Invoke-RestMethod GET http://localhost:8080/api/v1/admin/duplicates",
+    "Invoke-RestMethod GET 'http://localhost:8080/api/v1/eligibility/records?department=CSE&semester=3'"
+  ],
+  "blocked_reason": null,
+  "findings": "1. event_id is now included in every GET /dashboard/timeline item — FEAT-002 (DashboardPage timeline edit) can use item.event_id directly when calling PATCH /dashboard/timeline/:id.\n2. GET /eligibility/records now returns studentId and subjectId on each row — FEAT-003 (EligibilityView) must map r.studentId / r.subjectId for the status-change and document-view modals.\n3. GET /eligibility/summary now returns bySubject array — FEAT-003 analytics charts can iterate summary.bySubject.\n4. pool is now imported directly at the top of eligibility.js (const { query, pool } = require('../db/pool')) — no inline require inside the PATCH handler.\n5. POST /:studentId/documents is placed AFTER the multer/upload definition so upload middleware is available.\n6. module.exports = router is at the very bottom of eligibility.js to avoid any ordering issues.\n7. The notification seed block is placed BEFORE the final console.log in seed() — seed() runs only when department table is empty, so notifications will be seeded on a fresh DB; existing DBs should run the seed manually or restart with a clean DB."
+}

@@ -244,6 +244,38 @@ BEGIN
         FOREIGN KEY (hod_id) REFERENCES hod(hod_id);
     END IF;
 END $$;
+
+CREATE TABLE IF NOT EXISTS notification (
+    notification_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    title VARCHAR(200) NOT NULL,
+    body TEXT,
+    link_type VARCHAR(50),
+    link_id INTEGER,
+    is_read BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS medical_document (
+    doc_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES student(student_id),
+    subject_id INTEGER REFERENCES subject(subject_id),
+    file_name VARCHAR(200) NOT NULL,
+    file_type VARCHAR(50),
+    file_data BYTEA,
+    uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    uploaded_by_admin_id INTEGER REFERENCES admin(admin_id)
+);
+
+CREATE TABLE IF NOT EXISTS eligibility_status_log (
+    log_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES student(student_id),
+    subject_id INTEGER NOT NULL REFERENCES subject(subject_id),
+    old_status VARCHAR(50),
+    new_status VARCHAR(50) NOT NULL,
+    reason TEXT,
+    changed_by VARCHAR(100),
+    changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 `
 
 async function initSchema() {
