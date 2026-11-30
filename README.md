@@ -311,4 +311,5 @@ GET /api/v1/meta/tables/fee/data?limit=20  → Paginated rows
 | `swagger-ui-express` | Interactive API documentation |
 | `nodemon` | Auto-reload in development |
 #   E X A M - M O D U L E  
+ #   E X A M - M O D U L E  
  
