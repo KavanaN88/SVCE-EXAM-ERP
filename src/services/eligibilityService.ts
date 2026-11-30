@@ -1,7 +1,5 @@
 /**
  * eligibilityService.ts
- *
- * [DRAFT — pending backend review]
  */
 import { USE_MOCKS, apiFetch } from './api'
 import type { Student } from '../modules/eligibility/types'
@@ -11,6 +9,12 @@ export type EligibilitySummary = {
   medicalReview: number
   notEligible:   number
   total:         number
+  bySubject?: Array<{
+    subject: string
+    eligible: number
+    medicalReview: number
+    notEligible: number
+  }>
 }
 
 export type EligibilityFilters = {
@@ -19,6 +23,21 @@ export type EligibilityFilters = {
   subject?:    string
   status?:     string
   search?:     string
+}
+
+export type DocumentRecord = {
+  doc_id: number
+  file_name: string
+  file_type: string
+  uploaded_at: string
+}
+
+export type DuplicateGroup = {
+  usn?: string
+  admission_no?: string
+  count: number
+  student_ids: string[]
+  names: string[]
 }
 
 /* ── Service functions ───────────────────────────────────────────────────── */
@@ -46,11 +65,12 @@ export async function getEligibilityRecords(filters: EligibilityFilters): Promis
 }
 
 /**
- * GET /eligibility/summary?department=&semester=
+ * GET /eligibility/summary?department=&semester=&academic_year=
  */
 export async function getEligibilitySummary(
   department: string,
   semester: number,
+  academicYear?: string,
 ): Promise<EligibilitySummary> {
   if (USE_MOCKS) {
     const { createDemoData } = await import('../modules/eligibility/mockData')
@@ -63,8 +83,45 @@ export async function getEligibilitySummary(
     }
   }
   return apiFetch<EligibilitySummary>('/eligibility/summary', {
-    params: { department, semester },
+    params: {
+      department,
+      semester,
+      ...(academicYear ? { academic_year: academicYear } : {}),
+    },
   })
+}
+
+/**
+ * GET /eligibility/:studentId/documents
+ */
+export async function getStudentDocuments(studentId: number): Promise<DocumentRecord[]> {
+  if (USE_MOCKS) return []
+  return apiFetch<DocumentRecord[]>('/eligibility/' + studentId + '/documents')
+}
+
+/**
+ * PATCH /eligibility/:studentId/:subjectId/status
+ */
+export async function changeEligibilityStatus(
+  studentId: number,
+  subjectId: number,
+  newStatus: string,
+  reason: string,
+  changedBy: string,
+): Promise<{ success: boolean; newStatus: string; oldStatus: string }> {
+  if (USE_MOCKS) return { success: true, newStatus, oldStatus: newStatus }
+  return apiFetch<{ success: boolean; newStatus: string; oldStatus: string }>(
+    '/eligibility/' + studentId + '/' + subjectId + '/status',
+    { method: 'PATCH', body: { newStatus, reason, changedBy } },
+  )
+}
+
+/**
+ * GET /admin/duplicates
+ */
+export async function getDuplicates(): Promise<{ usnDuplicates: DuplicateGroup[]; admissionNoDuplicates: DuplicateGroup[] }> {
+  if (USE_MOCKS) return { usnDuplicates: [], admissionNoDuplicates: [] }
+  return apiFetch<{ usnDuplicates: DuplicateGroup[]; admissionNoDuplicates: DuplicateGroup[] }>('/admin/duplicates')
 }
 
 /**
@@ -73,7 +130,6 @@ export async function getEligibilitySummary(
  */
 export async function importEligibilityData(file: File): Promise<Student[]> {
   if (USE_MOCKS) {
-    // Parsing is handled client-side in EligibilityView; this endpoint is for backend upload
     return []
   }
   const form = new FormData()

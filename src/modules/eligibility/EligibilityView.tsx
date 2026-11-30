@@ -1,5 +1,7 @@
 /**
  * EligibilityView — fetches real data from the backend API.
+ * Features: debounced search (F1), dynamic analytics (F4), filter fix (F5),
+ *           medical docs modal (F6), duplicates modal (F7), change status (F8).
  */
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
@@ -15,7 +17,16 @@ import {
 } from '../../components/ui'
 import type { Student } from './types'
 import { semesterNames } from './mockData'
-import { getEligibilityRecords } from '../../services/eligibilityService'
+import {
+  getEligibilityRecords,
+  getEligibilitySummary,
+  getStudentDocuments,
+  changeEligibilityStatus,
+  getDuplicates,
+  type EligibilitySummary,
+  type DocumentRecord,
+  type DuplicateGroup,
+} from '../../services/eligibilityService'
 
 function determineStatus(attendance: number, internal: number): Pick<Student, 'status' | 'reason' | 'medical'> {
   if (attendance < 70 || internal < 38) {
@@ -43,6 +54,7 @@ export function EligibilityView() {
   const [subject, setSubject]      = useState('All Subjects')
   const [eligibility, setEligibility] = useState('All')
   const [search, setSearch]        = useState('')
+  const [searchDebounced, setSearchDebounced] = useState('')
   const [academicYear, setAcademicYear] = useState('2025–26')
   const [page, setPage]            = useState(1)
   const [importOpen, setImportOpen] = useState(false)
@@ -50,37 +62,130 @@ export function EligibilityView() {
   const [importError, setImportError] = useState('')
   const { message: toast, show: showToast } = useToast(2600)
   const fileRef = useRef<HTMLInputElement>(null)
+  const debounceRef = useRef<number | undefined>(undefined)
   const perPage = 8
 
-  /* ── Fetch from backend ───────────────────────────────────────────────── */
+  /* ── F4: Summary state ────────────────────────────────────────────────── */
+  const [summary, setSummary] = useState<EligibilitySummary | null>(null)
+
+  /* ── F6: Docs modal state ─────────────────────────────────────────────── */
+  const [docsModal, setDocsModal] = useState<{ studentId: number; studentName: string } | null>(null)
+  const [docsList, setDocsList]   = useState<DocumentRecord[]>([])
+  const [docsLoading, setDocsLoading] = useState(false)
+
+  /* ── F7: Duplicates modal state ───────────────────────────────────────── */
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false)
+  const [duplicatesData, setDuplicatesData] = useState<{ usnDuplicates: DuplicateGroup[]; admissionNoDuplicates: DuplicateGroup[] } | null>(null)
+  const [duplicatesLoading, setDuplicatesLoading] = useState(false)
+
+  /* ── F8: Change status modal state ───────────────────────────────────── */
+  const [statusModal, setStatusModal] = useState<{ row: Student } | null>(null)
+  const [newStatus, setNewStatus]     = useState('Eligible')
+  const [statusReason, setStatusReason] = useState('')
+  const [statusSaving, setStatusSaving] = useState(false)
+
+  /* ── F1 debounce for search input ─────────────────────────────────────── */
+  const handleSearchChange = (e: ChangeEvent<HTMLInputElement>) => {
+    setSearch(e.target.value)
+    if (debounceRef.current !== undefined) window.clearTimeout(debounceRef.current)
+    debounceRef.current = window.setTimeout(() => {
+      setSearchDebounced(e.target.value)
+    }, 400)
+  }
+
+  /* ── F5 clear filters ─────────────────────────────────────────────────── */
+  const clearFilters = () => {
+    setDepartment('CSE')
+    setSemester(3)
+    setSubject('All Subjects')
+    setEligibility('All')
+    setSearch('')
+    setSearchDebounced('')
+  }
+
+  /* ── Fetch records from backend (F5: all filters as deps) ─────────────── */
   useEffect(() => {
     setLoading(true)
-    setSubject('All Subjects')
-    getEligibilityRecords({ department, semester })
+    getEligibilityRecords({
+      department,
+      semester,
+      subject: subject !== 'All Subjects' ? subject : undefined,
+      status: eligibility !== 'All' ? eligibility : undefined,
+      search: searchDebounced || undefined,
+    })
       .then(data => setRecords(data))
       .catch(() => setRecords([]))
       .finally(() => setLoading(false))
-  }, [department, semester])
+  }, [department, semester, subject, eligibility, searchDebounced])
+
+  /* ── F4: Fetch summary whenever department/semester/academicYear change ── */
+  useEffect(() => {
+    getEligibilitySummary(department, semester, academicYear)
+      .then(setSummary)
+      .catch(() => setSummary(null))
+  }, [department, semester, academicYear])
+
+  /* Reset subject when department changes */
+  useEffect(() => { setSubject('All Subjects') }, [department])
 
   /* ── Derived data ─────────────────────────────────────────────────────── */
   const subjects = useMemo(() => Array.from(new Set(records.map(r => r.subject))), [records])
 
-  const filtered = useMemo(() => {
-    const q = search.toLowerCase().trim()
-    return records.filter(r =>
-      (subject === 'All Subjects' || r.subject === subject) &&
-      (eligibility === 'All' || r.status === eligibility) &&
-      (!q || [r.name, r.usn, r.subject, r.subjectCode].some(v => v.toLowerCase().includes(q))),
-    )
-  }, [records, subject, eligibility, search])
+  /* Table uses already-fetched (backend-filtered) records directly */
+  const filtered = records
 
-  const counts = useMemo(() => ({
-    eligible:   filtered.filter(r => r.status === 'Eligible').length,
-    medical:    filtered.filter(r => r.status === 'Medical Review').length,
-    notEligible: filtered.filter(r => r.status === 'Not Eligible').length,
-  }), [filtered])
+  useEffect(() => setPage(1), [department, semester, subject, eligibility, searchDebounced])
 
-  useEffect(() => setPage(1), [department, semester, subject, eligibility, search])
+  /* ── F6: Open docs modal ──────────────────────────────────────────────── */
+  const openDocs = (r: Student) => {
+    if (!r.studentId) {
+      showToast('No student ID available for this record')
+      return
+    }
+    setDocsModal({ studentId: r.studentId, studentName: r.name })
+    setDocsLoading(true)
+    setDocsList([])
+    getStudentDocuments(r.studentId)
+      .then(d => { setDocsList(d); setDocsLoading(false) })
+      .catch(() => setDocsLoading(false))
+  }
+
+  /* ── F7: Open duplicates modal ────────────────────────────────────────── */
+  const openDuplicates = () => {
+    setDuplicatesOpen(true)
+    setDuplicatesLoading(true)
+    getDuplicates()
+      .then(d => { setDuplicatesData(d); setDuplicatesLoading(false) })
+      .catch(() => setDuplicatesLoading(false))
+  }
+
+  /* ── F8: Confirm status change ────────────────────────────────────────── */
+  const handleStatusChange = async () => {
+    if (!statusModal) return
+    const { row } = statusModal
+    if (!statusReason.trim()) { showToast('Reason is required'); return }
+    if (!row.studentId || !row.subjectId) { showToast('Missing student/subject ID'); return }
+    setStatusSaving(true)
+    try {
+      await changeEligibilityStatus(row.studentId, row.subjectId, newStatus, statusReason.trim(), 'Exam Cell')
+      showToast('Status updated successfully')
+      setStatusModal(null)
+      setStatusReason('')
+      // Refresh records and summary
+      setLoading(true)
+      getEligibilityRecords({
+        department, semester,
+        subject: subject !== 'All Subjects' ? subject : undefined,
+        status: eligibility !== 'All' ? eligibility : undefined,
+        search: searchDebounced || undefined,
+      }).then(setRecords).catch(() => setRecords([])).finally(() => setLoading(false))
+      getEligibilitySummary(department, semester, academicYear).then(setSummary).catch(() => {})
+    } catch {
+      showToast('Failed to update status')
+    } finally {
+      setStatusSaving(false)
+    }
+  }
 
   /* ── Import ───────────────────────────────────────────────────────────── */
   const parseFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -115,7 +220,6 @@ export function EligibilityView() {
   }
 
   const confirmImport = () => {
-    // Merge imported rows into local state (they are already parsed client-side)
     setRecords(cur => [...importRows, ...cur])
     setImportOpen(false)
     showToast(`${importRows.length} records imported successfully`)
@@ -133,6 +237,9 @@ export function EligibilityView() {
         right={
           <>
             <AcademicYearSelect value={academicYear} onChange={setAcademicYear} />
+            <Button variant="secondary" size="sm" onClick={openDuplicates}>
+              Duplicates
+            </Button>
             <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
               <Upload size={14} /> Import Data
             </Button>
@@ -140,12 +247,28 @@ export function EligibilityView() {
         }
       />
 
-      {/* Summary cards */}
+      {/* F4: Summary cards driven by API summary */}
       <div className="stats-row">
-        <StatCard label="Eligible" value={counts.eligible} sub={`${((counts.eligible / Math.max(filtered.length, 1)) * 100).toFixed(1)}% of shown`} />
-        <StatCard label="Medical Review" value={counts.medical} sub={`${((counts.medical / Math.max(filtered.length, 1)) * 100).toFixed(1)}% of shown`} />
-        <StatCard label="Not Eligible" value={counts.notEligible} sub={`${((counts.notEligible / Math.max(filtered.length, 1)) * 100).toFixed(1)}% of shown`} />
-        <StatCard label="Total Shown" value={filtered.length} sub="matching current filters" />
+        <StatCard
+          label="Eligible"
+          value={summary?.eligible ?? 0}
+          sub={summary ? `${summary.total > 0 ? ((summary.eligible / summary.total) * 100).toFixed(1) : '0.0'}% of total` : 'Loading…'}
+        />
+        <StatCard
+          label="Medical Review"
+          value={summary?.medicalReview ?? 0}
+          sub={summary ? `${summary.total > 0 ? ((summary.medicalReview / summary.total) * 100).toFixed(1) : '0.0'}% of total` : 'Loading…'}
+        />
+        <StatCard
+          label="Not Eligible"
+          value={summary?.notEligible ?? 0}
+          sub={summary ? `${summary.total > 0 ? ((summary.notEligible / summary.total) * 100).toFixed(1) : '0.0'}% of total` : 'Loading…'}
+        />
+        <StatCard
+          label="Total Students"
+          value={summary?.total ?? 0}
+          sub="in selected dept/semester"
+        />
       </div>
 
       {/* Main table */}
@@ -156,19 +279,19 @@ export function EligibilityView() {
           <span className="panel-title">Student-wise View</span>
           <div className="panel-actions">
             <select className="ds-select sm" value={department}
-              onChange={e => { setDepartment(e.target.value); setSubject('All Subjects') }}
+              onChange={e => setDepartment(e.target.value)}
               aria-label="Department">
               {['CSE', 'ECE', 'MECH', 'CIVIL', 'EEE'].map(d => <option key={d}>{d}</option>)}
             </select>
             <select className="ds-select sm" value={semester}
-              onChange={e => { setSemester(Number(e.target.value)); setSubject('All Subjects') }}
+              onChange={e => setSemester(Number(e.target.value))}
               aria-label="Semester">
               {semesterNames.map((s, i) => <option key={s} value={i + 1}>Sem {s}</option>)}
             </select>
           </div>
         </div>
 
-        {/* Toolbar: subject + eligibility filter + search */}
+        {/* Toolbar: subject + eligibility filter + search + clear */}
         <div className="toolbar">
           <select className="ds-select" style={{ width: 200 }} value={subject} onChange={e => setSubject(e.target.value)} aria-label="Subject">
             <option>All Subjects</option>
@@ -180,6 +303,7 @@ export function EligibilityView() {
             <option>Medical Review</option>
             <option>Not Eligible</option>
           </select>
+          <Button variant="secondary" size="sm" onClick={clearFilters}>Clear Filters</Button>
           <div className="toolbar-spacer" />
           <label className="toolbar-search" style={{ maxWidth: 280 }}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -187,7 +311,7 @@ export function EligibilityView() {
             </svg>
             <input
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={handleSearchChange}
               placeholder="Search USN / name…"
               aria-label="Search records"
             />
@@ -196,10 +320,10 @@ export function EligibilityView() {
 
         {/* Table */}
         <div className="table-wrap">
-          <table className="ds-table" style={{ minWidth: 1160 }}>
+          <table className="ds-table" style={{ minWidth: 1260 }}>
             <thead>
               <tr>
-                {['USN', 'Student Name', 'Subject Code', 'Subject Name', 'Attendance', 'Internal (50)', 'CCA (50)', 'Medical Cert.', 'Eligibility', 'Reason'].map(h => (
+                {['USN', 'Student Name', 'Subject Code', 'Subject Name', 'Attendance', 'Internal (50)', 'CCA (50)', 'Medical Cert.', 'Eligibility', 'Reason', 'Actions'].map(h => (
                   <th key={h}>{h}</th>
                 ))}
               </tr>
@@ -207,7 +331,7 @@ export function EligibilityView() {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={10} className="table-empty">Loading records…</td>
+                  <td colSpan={11} className="table-empty">Loading records…</td>
                 </tr>
               )}
               {!loading && filtered.slice((page - 1) * perPage, page * perPage).map(r => (
@@ -219,14 +343,30 @@ export function EligibilityView() {
                   <td className="td-right">{r.attendance}%</td>
                   <td className="td-right">{r.internal}</td>
                   <td className="td-right">{r.cca}</td>
-                  <td>{r.medical}</td>
+                  <td>
+                    {r.status === 'Medical Review' ? (
+                      <button className="btn btn-ghost btn-sm" onClick={() => openDocs(r)}>
+                        View Docs
+                      </button>
+                    ) : (
+                      r.medical
+                    )}
+                  </td>
                   <td><StatusBadge status={r.status} /></td>
                   <td style={{ color: 'var(--muted)', fontSize: 13 }}>{r.reason}</td>
+                  <td>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => { setStatusModal({ row: r }); setNewStatus(r.status); setStatusReason('') }}
+                    >
+                      Change
+                    </button>
+                  </td>
                 </tr>
               ))}
               {!loading && !filtered.length && (
                 <tr>
-                  <td colSpan={10} className="table-empty">No records match the selected filters.</td>
+                  <td colSpan={11} className="table-empty">No records match the selected filters.</td>
                 </tr>
               )}
             </tbody>
@@ -235,6 +375,197 @@ export function EligibilityView() {
 
         <Pagination page={page} pageSize={perPage} total={filtered.length} onChange={setPage} />
       </section>
+
+      {/* ── F6: Medical Docs Modal ─────────────────────────────────────────── */}
+      {docsModal && (
+        <div className="ds-modal-backdrop" onMouseDown={() => setDocsModal(null)}>
+          <div
+            className="ds-modal"
+            style={{ width: 'min(560px, 94vw)' }}
+            onMouseDown={e => e.stopPropagation()}
+            role="dialog" aria-modal="true" aria-labelledby="docs-modal-title"
+          >
+            <div className="ds-modal-header">
+              <div>
+                <span className="ds-modal-title" id="docs-modal-title">
+                  Documents for {docsModal.studentName}
+                </span>
+              </div>
+              <button className="ds-modal-close" onClick={() => setDocsModal(null)} aria-label="Close">×</button>
+            </div>
+            <div className="ds-modal-body">
+              {docsLoading ? (
+                <p style={{ color: 'var(--muted)', textAlign: 'center', padding: '24px 0' }}>Loading documents…</p>
+              ) : docsList.length === 0 ? (
+                <p style={{ color: 'var(--muted)', textAlign: 'center', padding: '24px 0' }}>No documents uploaded yet.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="ds-table">
+                    <thead>
+                      <tr>
+                        <th>File Name</th>
+                        <th>Type</th>
+                        <th>Uploaded At</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {docsList.map(d => (
+                        <tr key={d.doc_id}>
+                          <td>{d.file_name}</td>
+                          <td>{d.file_type}</td>
+                          <td style={{ fontSize: 12, color: 'var(--muted)' }}>
+                            {new Date(d.uploaded_at).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            <div className="ds-modal-footer">
+              <Button variant="secondary" onClick={() => setDocsModal(null)}>Close</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── F7: Duplicates Modal ───────────────────────────────────────────── */}
+      {duplicatesOpen && (
+        <div className="ds-modal-backdrop" onMouseDown={() => setDuplicatesOpen(false)}>
+          <div
+            className="ds-modal"
+            style={{ width: 'min(640px, 94vw)' }}
+            onMouseDown={e => e.stopPropagation()}
+            role="dialog" aria-modal="true" aria-labelledby="dup-modal-title"
+          >
+            <div className="ds-modal-header">
+              <span className="ds-modal-title" id="dup-modal-title">Duplicate Student Records</span>
+              <button className="ds-modal-close" onClick={() => setDuplicatesOpen(false)} aria-label="Close">×</button>
+            </div>
+            <div className="ds-modal-body">
+              {duplicatesLoading ? (
+                <p style={{ color: 'var(--muted)', textAlign: 'center', padding: '24px 0' }}>Checking for duplicates…</p>
+              ) : !duplicatesData ? (
+                <p style={{ color: 'var(--muted)', textAlign: 'center', padding: '24px 0' }}>Failed to load duplicates data.</p>
+              ) : (duplicatesData.usnDuplicates.length === 0 && duplicatesData.admissionNoDuplicates.length === 0) ? (
+                <p style={{ color: 'var(--muted)', textAlign: 'center', padding: '24px 0' }}>No duplicates found.</p>
+              ) : (
+                <>
+                  {duplicatesData.usnDuplicates.length > 0 && (
+                    <div style={{ marginBottom: 20 }}>
+                      <strong style={{ fontSize: 14 }}>Duplicate USNs</strong>
+                      <div className="table-wrap" style={{ marginTop: 8 }}>
+                        <table className="ds-table">
+                          <thead>
+                            <tr><th>USN</th><th>Count</th><th>Student Names</th><th>IDs</th></tr>
+                          </thead>
+                          <tbody>
+                            {duplicatesData.usnDuplicates.map((g, i) => (
+                              <tr key={i}>
+                                <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{g.usn}</td>
+                                <td>{g.count}</td>
+                                <td>{g.names.join(', ')}</td>
+                                <td style={{ fontSize: 12, color: 'var(--muted)' }}>{g.student_ids.join(', ')}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                  {duplicatesData.admissionNoDuplicates.length > 0 && (
+                    <div>
+                      <strong style={{ fontSize: 14 }}>Duplicate Admission Numbers</strong>
+                      <div className="table-wrap" style={{ marginTop: 8 }}>
+                        <table className="ds-table">
+                          <thead>
+                            <tr><th>Admission No</th><th>Count</th><th>Student Names</th><th>IDs</th></tr>
+                          </thead>
+                          <tbody>
+                            {duplicatesData.admissionNoDuplicates.map((g, i) => (
+                              <tr key={i}>
+                                <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{g.admission_no}</td>
+                                <td>{g.count}</td>
+                                <td>{g.names.join(', ')}</td>
+                                <td style={{ fontSize: 12, color: 'var(--muted)' }}>{g.student_ids.join(', ')}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="ds-modal-footer">
+              <Button variant="secondary" onClick={() => setDuplicatesOpen(false)}>Close</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── F8: Change Status Modal ────────────────────────────────────────── */}
+      {statusModal && (
+        <div className="ds-modal-backdrop" onMouseDown={() => setStatusModal(null)}>
+          <div
+            className="ds-modal"
+            style={{ width: 'min(460px, 94vw)' }}
+            onMouseDown={e => e.stopPropagation()}
+            role="dialog" aria-modal="true" aria-labelledby="status-modal-title"
+          >
+            <div className="ds-modal-header">
+              <div>
+                <span className="ds-modal-title" id="status-modal-title">Change Eligibility Status</span>
+                <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>
+                  {statusModal.row.name} — {statusModal.row.usn}
+                </p>
+              </div>
+              <button className="ds-modal-close" onClick={() => setStatusModal(null)} aria-label="Close">×</button>
+            </div>
+            <div className="ds-modal-body" style={{ display: 'grid', gap: 16 }}>
+              <div>
+                <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>Current Status</span>
+                <StatusBadge status={statusModal.row.status} />
+              </div>
+              <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 6 }}>
+                New Status *
+                <select
+                  className="ds-select"
+                  value={newStatus}
+                  onChange={e => setNewStatus(e.target.value)}
+                >
+                  <option value="Eligible">Eligible</option>
+                  <option value="Medical Review">Medical Review</option>
+                  <option value="Not Eligible">Not Eligible</option>
+                </select>
+              </label>
+              <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 6 }}>
+                Reason for change *
+                <textarea
+                  className="ds-select"
+                  style={{ resize: 'vertical', minHeight: 72, fontFamily: 'inherit', fontSize: 13, padding: '8px 10px' }}
+                  value={statusReason}
+                  onChange={e => setStatusReason(e.target.value)}
+                  placeholder="Enter reason…"
+                  required
+                />
+              </label>
+            </div>
+            <div className="ds-modal-footer">
+              <Button variant="secondary" onClick={() => setStatusModal(null)}>Cancel</Button>
+              <Button
+                variant="primary"
+                disabled={statusSaving || !statusReason.trim()}
+                onClick={handleStatusChange}
+              >
+                {statusSaving ? 'Saving…' : 'Confirm'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Import modal */}
       {importOpen && (

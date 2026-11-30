@@ -13,6 +13,11 @@ import {
   Ticket,
   User,
 } from 'lucide-react'
+import {
+  getNotifications,
+  markNotificationRead,
+  type Notification,
+} from '../services/dashboardService'
 import './shell.css'
 
 /* ── Types ───────────────────────────────────────────────────────────────── */
@@ -29,17 +34,6 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Hall Ticket', path: '/hall-ticket',  icon: <Ticket size={20} /> },
 ]
 
-const NOTIFICATIONS = [
-  'Hall tickets have been generated successfully.',
-  'Hall tickets have been distributed.',
-  'Examination timetable has been published.',
-  'Semester-end examination schedule is available.',
-  'Makeup examination notification is available.',
-  'Hall tickets have been generated successfully.',
-  'Hall tickets have been distributed.',
-  'Examination timetable has been published.',
-]
-
 /* ── Shell ───────────────────────────────────────────────────────────────── */
 export function AppShell() {
   const navigate = useNavigate()
@@ -50,10 +44,16 @@ export function AppShell() {
   const [moreOpen, setMoreOpen]       = useState(false)
   const [logoutOpen, setLogoutOpen]   = useState(false)
   const [toast, setToast]             = useState('')
+  const [notifications, setNotifications] = useState<Notification[]>([])
 
   const notifRef   = useRef<HTMLDivElement>(null)
   const profileRef = useRef<HTMLDivElement>(null)
   const moreRef    = useRef<HTMLDivElement>(null)
+
+  /* Load real notifications from backend */
+  useEffect(() => {
+    getNotifications().then(setNotifications).catch(() => {})
+  }, [])
 
   /* Close dropdowns on outside click */
   useEffect(() => {
@@ -111,7 +111,7 @@ export function AppShell() {
               onClick={() => { setNotifOpen(v => !v); setProfileOpen(false) }}
             >
               <Bell size={20} />
-              <span className="shell-notif-dot" />
+              {notifications.length > 0 && <span className="shell-notif-dot" />}
             </button>
 
             {notifOpen && (
@@ -120,10 +120,29 @@ export function AppShell() {
                   <span>Notifications</span>
                   <button onClick={() => setNotifOpen(false)}>✕</button>
                 </div>
-                {NOTIFICATIONS.slice(0, 5).map((text, i) => (
-                  <div key={i} className="shell-notif-item">
+                {notifications.length === 0 && (
+                  <div className="shell-notif-item">
+                    <span className="shell-notif-text">No new notifications</span>
+                  </div>
+                )}
+                {notifications.slice(0, 5).map(n => (
+                  <div key={n.id} className="shell-notif-item">
                     <span className="shell-notif-bar" />
-                    <span className="shell-notif-text">{text}</span>
+                    <span className="shell-notif-text">{n.title}</span>
+                    <button
+                      style={{ marginLeft: 'auto', fontSize: 11, background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 6, padding: '2px 8px', cursor: 'pointer', flexShrink: 0 }}
+                      onClick={() => {
+                        markNotificationRead(n.id).catch(() => {})
+                        setNotifications(cur => cur.filter(x => x.id !== n.id))
+                        setNotifOpen(false)
+                        const path = n.link_type === 'fee' ? '/fees'
+                          : n.link_type === 'hallticket' ? '/hall-ticket'
+                          : '/data'
+                        navigate(path)
+                      }}
+                    >
+                      View
+                    </button>
                   </div>
                 ))}
                 <button className="shell-notif-viewall" onClick={() => setNotifOpen(false)}>

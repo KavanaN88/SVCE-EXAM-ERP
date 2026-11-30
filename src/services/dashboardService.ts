@@ -1,18 +1,28 @@
 /**
  * dashboardService.ts
  *
- * [DRAFT — pending backend review]
  * All functions return mock data while USE_MOCKS is true.
  */
 import { USE_MOCKS, apiFetch } from './api'
 
 export type TimelineEvent = {
+  event_id?: number   // present in real API responses; used for PATCH
   date: string        // ISO date string e.g. "2026-11-25"
   day: string         // "25"
   month: string       // "Nov"
   weekday: string     // "Tue"
   title: string
   description: string
+}
+
+export type Notification = {
+  id: number
+  title: string
+  body: string
+  link_type: string | null
+  link_id: number | null
+  is_read: boolean
+  created_at: string
 }
 
 export type Announcement = {
@@ -55,11 +65,26 @@ const MOCK_ANALYTICS: AnalyticsSummary = {
 
 /**
  * GET /dashboard/timeline
- * Returns upcoming examination timeline events.
+ * Returns upcoming examination timeline events (includes event_id from real API).
  */
 export async function getTimeline(): Promise<TimelineEvent[]> {
   if (USE_MOCKS) return MOCK_TIMELINE
   return apiFetch<TimelineEvent[]>('/dashboard/timeline')
+}
+
+/**
+ * PATCH /dashboard/timeline/:id
+ * Updates a timeline event title, description, and date.
+ */
+export async function updateTimeline(
+  id: number,
+  data: { title: string; description: string; event_date: string },
+): Promise<TimelineEvent> {
+  if (USE_MOCKS) {
+    // Return a mock updated event so callers can refresh
+    return { event_id: id, date: data.event_date, day: '', month: '', weekday: '', title: data.title, description: data.description }
+  }
+  return apiFetch<TimelineEvent>('/dashboard/timeline/' + id, { method: 'PATCH', body: data })
 }
 
 /**
@@ -78,4 +103,22 @@ export async function getAnnouncements(): Promise<Announcement[]> {
 export async function getAnalytics(): Promise<AnalyticsSummary> {
   if (USE_MOCKS) return MOCK_ANALYTICS
   return apiFetch<AnalyticsSummary>('/dashboard/analytics')
+}
+
+/**
+ * GET /dashboard/notifications
+ * Returns unread notifications.
+ */
+export async function getNotifications(): Promise<Notification[]> {
+  if (USE_MOCKS) return []
+  return apiFetch<Notification[]>('/dashboard/notifications')
+}
+
+/**
+ * PATCH /dashboard/notifications/:id/read
+ * Marks a notification as read.
+ */
+export async function markNotificationRead(id: number): Promise<void> {
+  if (USE_MOCKS) return
+  await apiFetch<void>('/dashboard/notifications/' + id + '/read', { method: 'PATCH' })
 }

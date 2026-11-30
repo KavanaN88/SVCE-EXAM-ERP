@@ -13,4 +13,6 @@ export type Student = {
   medical: string
   status: Status
   reason: string
+  studentId?: number
+  subjectId?: number
 }

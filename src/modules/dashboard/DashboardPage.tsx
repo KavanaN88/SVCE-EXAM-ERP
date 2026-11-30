@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   AcademicYearSelect,
+  Button,
   PageHeader,
   StatCard,
   Toast,
@@ -11,6 +12,7 @@ import {
   getAnnouncements,
   getTimeline,
   getAnalytics,
+  updateTimeline,
   type Announcement,
   type TimelineEvent,
   type AnalyticsSummary,
@@ -25,6 +27,14 @@ export function DashboardPage() {
   const [slide, setSlide]                 = useState(0)
   const [timelineOpen, setTimeline]       = useState(false)
   const { message: toast, show: showToast } = useToast(2800)
+
+  /* Timeline edit state */
+  const [editingId, setEditingId]       = useState<number | null>(null)
+  const [editTitle, setEditTitle]       = useState('')
+  const [editDescription, setEditDescription] = useState('')
+  const [editDate, setEditDate]         = useState('')
+  const [editSaving, setEditSaving]     = useState(false)
+  const [editError, setEditError]       = useState('')
 
   useEffect(() => {
     getAnnouncements().then(setAnnouncements).catch(() => {})
@@ -55,6 +65,47 @@ export function DashboardPage() {
     : []
 
   const ann = announcements[slide]
+
+  /* ── Timeline edit handlers ──────────────────────────────────────────── */
+  const startEdit = (item: TimelineEvent) => {
+    if (item.event_id === undefined) {
+      showToast('This timeline event cannot be edited (missing event_id)')
+      return
+    }
+    setEditingId(item.event_id)
+    setEditTitle(item.title)
+    setEditDescription(item.description || '')
+    setEditDate(item.date)
+    setEditError('')
+  }
+
+  const handleTimelineSave = async () => {
+    if (editingId === null) return
+    setEditError('')
+    if (!editTitle.trim()) {
+      setEditError('Title is required.')
+      return
+    }
+    if (!editDate || isNaN(Date.parse(editDate))) {
+      setEditError('A valid date is required.')
+      return
+    }
+    setEditSaving(true)
+    try {
+      await updateTimeline(editingId, {
+        title: editTitle.trim(),
+        description: editDescription,
+        event_date: editDate,
+      })
+      await getTimeline().then(setTimelineFull)
+      setEditingId(null)
+      showToast('Timeline updated')
+    } catch {
+      setEditError('Update failed. Please try again.')
+    } finally {
+      setEditSaving(false)
+    }
+  }
 
   return (
     <div className="page-wrapper">
@@ -162,7 +213,7 @@ export function DashboardPage() {
       {timelineOpen && (
         <div
           className="ds-modal-backdrop"
-          onMouseDown={() => setTimeline(false)}
+          onMouseDown={() => { setTimeline(false); setEditingId(null) }}
           role="presentation"
         >
           <div
@@ -178,21 +229,55 @@ export function DashboardPage() {
                 <CalendarDays size={16} style={{ marginRight: 8, verticalAlign: 'middle' }} />
                 Timeline
               </span>
-              <button className="ds-modal-close" onClick={() => setTimeline(false)} aria-label="Close">×</button>
+              <button className="ds-modal-close" onClick={() => { setTimeline(false); setEditingId(null) }} aria-label="Close">×</button>
             </div>
             <div className="ds-modal-body" style={{ padding: '8px 24px 20px' }}>
               {timelineFull.map((item, i) => (
-                <div className="dash-modal-item" key={i}>
-                  <div className="dash-modal-date">
-                    <span className="dash-tl-month">{item.month}</span>
-                    <span className="dash-tl-day">{item.day}</span>
-                    <span className="dash-tl-dow">{item.weekday}</span>
+                <div key={item.event_id ?? i}>
+                  <div className="dash-modal-item">
+                    <div className="dash-modal-date">
+                      <span className="dash-tl-month">{item.month}</span>
+                      <span className="dash-tl-day">{item.day}</span>
+                      <span className="dash-tl-dow">{item.weekday}</span>
+                    </div>
+                    <span className="dash-modal-dot" aria-hidden="true" />
+                    <div style={{ flex: 1 }}>
+                      <strong style={{ fontSize: 14, display: 'block', marginBottom: 2 }}>{item.title}</strong>
+                      <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.4 }}>{item.description}</p>
+                    </div>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => startEdit(item)}
+                      title="Edit this event"
+                    >
+                      Edit
+                    </button>
                   </div>
-                  <span className="dash-modal-dot" aria-hidden="true" />
-                  <div>
-                    <strong style={{ fontSize: 14, display: 'block', marginBottom: 2 }}>{item.title}</strong>
-                    <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.4 }}>{item.description}</p>
-                  </div>
+                  {editingId !== null && editingId === item.event_id && (
+                    <div style={{ padding: '10px 0 10px 14px', borderBottom: '1px dashed var(--border)', display: 'grid', gap: 8, marginBottom: 6 }}>
+                      <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
+                        Title *
+                        <input className="ds-select sm" value={editTitle} onChange={e => setEditTitle(e.target.value)} />
+                      </label>
+                      <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
+                        Date *
+                        <input className="ds-select sm" type="date" value={editDate} onChange={e => setEditDate(e.target.value)} />
+                      </label>
+                      <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
+                        Description
+                        <input className="ds-select sm" value={editDescription} onChange={e => setEditDescription(e.target.value)} />
+                      </label>
+                      {editError && <span style={{ fontSize: 12, color: 'var(--danger, #c0392b)' }}>{editError}</span>}
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <Button variant="primary" size="sm" disabled={editSaving} onClick={handleTimelineSave}>
+                          {editSaving ? 'Saving…' : 'Save'}
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={() => setEditingId(null)}>
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
