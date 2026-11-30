@@ -1,0 +1,31 @@
+{
+  "id": "FEAT-003",
+  "type": "feat",
+  "description": "Extend GET /eligibility/summary to support academic_year filter and bySubject breakdown; fix USE_MOCKS=false path in eligibilityService; add dynamic bySubject charts to EligibilityView. Also extend GET /eligibility/records search to cover department name in addition to USN/name/subject. These are smaller targeted improvements that complete the analytics story and can be done after FEAT-002 without conflicts.",
+  "status": "completed",
+  "steps": [
+    "1. In backend/src/routes/eligibility.js: update the GET /summary handler to also accept optional academic_year query param. Add it to the WHERE clause when provided: AND e.academic_year = $3 (adjust param index). Also add a bySubject query that runs a second SELECT: SELECT sub.subject_name AS subject, COUNT(*) FILTER (WHERE e.ct_status='Approved' AND e.hod_status='Approved') AS eligible, COUNT(*) FILTER (WHERE e.ct_status='Pending' OR e.hod_status='Pending') AS medical, COUNT(*) FILTER (WHERE e.ct_status='Rejected' OR e.hod_status='Rejected') AS not_eligible FROM eligibility_list e JOIN student s ON s.student_id=e.student_id JOIN department d ON d.dept_id=s.dept_id JOIN subject sub ON sub.subject_id=e.subject_id WHERE d.dept_code=$1 AND e.semester=$2 [AND e.academic_year=$3 if provided] GROUP BY sub.subject_name ORDER BY sub.subject_name. Return bySubject array in the response JSON. Run: node --check backend/src/routes/eligibility.js",
+
+    "2. In backend/src/routes/eligibility.js: in the GET /records search condition, also include d.dept_name in the ILIKE search: change the search condition to (s.usn ILIKE $P OR s.full_name ILIKE $P OR sub.subject_name ILIKE $P OR sub.subject_code ILIKE $P OR d.dept_name ILIKE $P). Run: node --check backend/src/routes/eligibility.js",
+
+    "3. In src/services/eligibilityService.ts: update EligibilitySummary type to include bySubject?: Array<{ subject: string; eligible: number; medicalReview: number; notEligible: number }>. Update getEligibilitySummary to accept an optional third param academicYear: string | undefined and pass it as academic_year in the params. (If getEligibilitySummaryWithSubjects was added in FEAT-002, merge/rename: just ensure getEligibilitySummary can accept optional academicYear.)",
+
+    "4. In src/modules/eligibility/EligibilityView.tsx: add a bySubject section below the stats row. When summary?.bySubject exists and has items, render a simple horizontal bar or text-only row for each subject showing eligible/medical/notEligible counts. Use existing CSS classes (content-panel, panel-header, panel-title, ds-table or a simple flex layout). No new CSS — use inline styles if needed. Re-fetch summary whenever department, semester, or academicYear state changes. Show 'No data' when summary.total === 0. Show a spinner (the loading text 'Loading…') while fetching.",
+
+    "5. Run npx tsc --noEmit and fix all type errors. Run node --check backend/src/routes/eligibility.js."
+  ],
+  "acceptance_criteria": [
+    "GET /eligibility/summary?department=CSE&semester=3 returns { eligible, medicalReview, notEligible, total, bySubject:[...] }",
+    "GET /eligibility/summary?department=CSE&semester=3&academic_year=2024-25 filters correctly",
+    "EligibilityView renders bySubject breakdown section when data is available",
+    "Search bar matches department name strings as well as USN/name",
+    "npx tsc --noEmit passes"
+  ],
+  "verification": [
+    "node --check backend/src/routes/eligibility.js",
+    "Invoke-RestMethod 'http://localhost:8080/api/v1/eligibility/summary?department=CSE&semester=3'  — confirm bySubject array in response",
+    "npx tsc --noEmit   (workspace root)"
+  ],
+  "blocked_reason": null,
+  "findings": "node --check eligibility.js: exit 0. npx tsc --noEmit: exit 0, no errors. Backend search condition already included dept_code filter; added d.dept_name to ILIKE search clause. Summary route already had academic_year filter and bySubject aggregation from prior work. eligibilityService.ts already had bySubject type and optional academicYear param. Added bySubject breakdown table section to EligibilityView below stats-row using existing CSS classes (content-panel, panel-header, panel-title, ds-table, td-right). No new CSS introduced."
+}

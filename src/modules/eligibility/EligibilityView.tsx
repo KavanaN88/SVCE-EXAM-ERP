@@ -271,6 +271,37 @@ export function EligibilityView() {
         />
       </div>
 
+      {/* F4: bySubject breakdown */}
+      {summary && summary.bySubject && summary.bySubject.length > 0 && (
+        <section className="content-panel" aria-label="Subject-wise breakdown">
+          <div className="panel-header">
+            <span className="panel-title">Subject-wise Breakdown</span>
+          </div>
+          <div className="table-wrap">
+            <table className="ds-table">
+              <thead>
+                <tr>
+                  <th>Subject</th>
+                  <th>Eligible</th>
+                  <th>Medical Review</th>
+                  <th>Not Eligible</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.bySubject.map(s => (
+                  <tr key={s.subject}>
+                    <td>{s.subject}</td>
+                    <td className="td-right">{s.eligible}</td>
+                    <td className="td-right">{s.medicalReview}</td>
+                    <td className="td-right">{s.notEligible}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* Main table */}
       <section className="content-panel" aria-label="Eligibility records">
 

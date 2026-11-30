@@ -40,7 +40,7 @@ router.get('/records', async (req, res, next) => {
       p++
     }
     if (search) {
-      conditions.push(`(s.usn ILIKE $${p} OR s.full_name ILIKE $${p} OR sub.subject_name ILIKE $${p} OR sub.subject_code ILIKE $${p})`)
+      conditions.push(`(s.usn ILIKE $${p} OR s.full_name ILIKE $${p} OR sub.subject_name ILIKE $${p} OR sub.subject_code ILIKE $${p} OR d.dept_name ILIKE $${p})`)
       params.push(`%${search}%`)
       p++
     }
