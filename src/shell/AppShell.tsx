@@ -18,6 +18,8 @@ import {
   markNotificationRead,
   type Notification,
 } from '../services/dashboardService'
+import { getSession, getToken, me, clearSession, logout, type SessionUser } from '../services/auth'
+import { getSettings } from '../services/userService'
 import './shell.css'
 
 /* ── Types ───────────────────────────────────────────────────────────────── */
@@ -33,6 +35,17 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Data',        path: '/data',         icon: <BarChart3 size={20} /> },
   { label: 'Hall Ticket', path: '/hall-ticket',  icon: <Ticket size={20} /> },
 ]
+
+/** Human-friendly label for backend role codes. */
+function roleLabel(role: string): string {
+  const labels: Record<string, string> = {
+    Principal: 'Principal',
+    ExamCell:  'Exam Cell Officer',
+    faculty:   'Faculty',
+    hod:       'Head of Department',
+  }
+  return labels[role] ?? role
+}
 
 /* ── Shell ───────────────────────────────────────────────────────────────── */
 export function AppShell() {
@@ -51,9 +64,41 @@ export function AppShell() {
   const profileRef = useRef<HTMLDivElement>(null)
   const moreRef    = useRef<HTMLDivElement>(null)
 
+  const [user, setUser] = useState<SessionUser | null>(() => getSession()?.user ?? null)
+
+  /* Route guard + session refresh: require a valid token, else go to /login. */
+  useEffect(() => {
+    if (!getToken()) {
+      navigate('/login', { replace: true })
+      return
+    }
+    let cancelled = false
+    me()
+      .then(u => {
+        if (cancelled) return
+        if (u) setUser(u)
+        else navigate('/login', { replace: true })
+      })
+      .catch(() => { if (!cancelled) navigate('/login', { replace: true }) })
+    return () => { cancelled = true }
+  }, [navigate])
+
   /* Load real notifications from backend */
   useEffect(() => {
     getNotifications().then(setNotifications).catch(() => {})
+  }, [])
+
+  /* Re-read the stored session user on navigation (e.g. after a profile save). */
+  useEffect(() => {
+    const s = getSession()
+    if (s) setUser(s.user)
+  }, [location.pathname])
+
+  /* Apply the persisted theme setting on boot. */
+  useEffect(() => {
+    getSettings()
+      .then(s => { document.documentElement.dataset.theme = s.theme })
+      .catch(() => { /* keep default light look */ })
   }, [])
 
   /* Close dropdowns on outside click */
@@ -91,7 +136,7 @@ export function AppShell() {
           <img src="/college-logo.svg" alt="SVCE crest" />
           <div className="shell-brand-copy">
             <strong>Sri Venkateshwara College of Engineering</strong>
-            <span>An Autonomous Institution, Affiliated to Anna University, Chennai</span>
+            <span>An Autonomous Institution, Affiliated to Anna University, Bengaluru</span>
           </div>
         </div>
 
@@ -171,30 +216,32 @@ export function AppShell() {
               aria-label="My profile"
               onClick={() => { setProfileOpen(v => !v); setNotifOpen(false) }}
             >
-              <span className="shell-avatar">S</span>
-              <span className="shell-profile-name">Sunil</span>
+              <span className="shell-avatar">{user ? user.name.trim().charAt(0).toUpperCase() : '·'}</span>
+              <span className="shell-profile-name">{user ? user.name.split(' ')[0] : 'Loading…'}</span>
               <ChevronDown size={15} />
             </button>
 
             {profileOpen && (
               <div className="shell-dropdown shell-profile-panel">
                 <div className="shell-profile-summary">
-                  <span className="shell-avatar" style={{ width: 42, height: 42, fontSize: 14 }}>S</span>
+                  <span className="shell-avatar" style={{ width: 42, height: 42, fontSize: 14 }}>
+                    {user ? user.name.trim().charAt(0).toUpperCase() : '·'}
+                  </span>
                   <div className="shell-profile-summary-copy">
-                    <strong>Sunil</strong>
-                    <small>sunil@svce.ac.in</small>
-                    <small>Controller of Examinations (COE)</small>
+                    <strong>{user ? user.name : 'Loading…'}</strong>
+                    <small>{user?.email ?? ''}</small>
+                    <small>{user ? roleLabel(user.role) : ''}</small>
                   </div>
                 </div>
                 <button
                   className="shell-profile-menu-item"
-                  onClick={() => { closeAll(); setToast('Profile information — contact administrator to edit.') }}
+                  onClick={() => { closeAll(); navigate('/profile') }}
                 >
                   <User size={16} /> My Profile
                 </button>
                 <button
                   className="shell-profile-menu-item"
-                  onClick={() => { closeAll(); setToast('Settings coming soon.') }}
+                  onClick={() => { closeAll(); navigate('/settings') }}
                 >
                   <Settings size={16} /> Settings
                 </button>
@@ -240,14 +287,15 @@ export function AppShell() {
           </button>
           {moreOpen && (
             <div className="shell-more-menu">
-              {['Reports', 'Settings', 'Help & Support'].map(item => (
-                <button
-                  key={item}
-                  onClick={() => { setMoreOpen(false); setToast(`${item} — coming soon.`) }}
-                >
-                  {item}
-                </button>
-              ))}
+              <button onClick={() => { setMoreOpen(false); navigate('/reports') }}>
+                Reports
+              </button>
+              <button onClick={() => { setMoreOpen(false); navigate('/settings') }}>
+                Settings
+              </button>
+              <button onClick={() => { setMoreOpen(false); navigate('/help') }}>
+                Help &amp; Support
+              </button>
             </div>
           )}
         </div>
@@ -270,7 +318,15 @@ export function AppShell() {
               <button className="shell-btn-cancel" onClick={() => setLogoutOpen(false)}>Cancel</button>
               <button
                 className="shell-btn-logout"
-                onClick={() => { setLogoutOpen(false); setToast('You have been logged out.') }}
+                onClick={async () => {
+                  setLogoutOpen(false)
+                  await logout()          /* best-effort POST /auth/logout + clear local session */
+                  clearSession()
+                  setUser(null)
+                  delete document.documentElement.dataset.theme   /* reset theme for the next user */
+                  navigate('/login', { replace: true })
+                  setToast('You have been logged out.')
+                }}
               >
                 Logout
               </button>

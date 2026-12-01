@@ -6,7 +6,7 @@
  * GET  /eligibility/:studentId/documents → list student medical documents
  * POST /eligibility/:studentId/documents → upload a medical document
  * PATCH /eligibility/:studentId/:subjectId/status → change eligibility status
- * POST /eligibility/import               → (placeholder) file upload handler
+ * POST /eligibility/import               → transactional import of a CSV/XLSX file
  */
 const express = require('express')
 const { query, pool } = require('../db/pool')
@@ -113,40 +113,52 @@ router.get('/summary', async (req, res, next) => {
       return res.status(400).json({ error: 'BAD_REQUEST', message: 'semester must be 1-8' })
     }
 
-    const baseParams = [department, semNum]
-    let baseWhere = `WHERE d.dept_code = $1 AND e.semester = $2`
-    if (academic_year) {
-      baseWhere += ` AND e.academic_year = $3`
-      baseParams.push(academic_year)
+    // Normalize en-dash to hyphen so UI year values ('2024–25') match seeded rows ('2024-25')
+    const normYear = academic_year ? String(academic_year).replace(/\u2013/g, '-') : null
+
+    const runAggregate = async (withYear) => {
+      const params = withYear && normYear ? [department, semNum, normYear] : [department, semNum]
+      const where = withYear && normYear
+        ? `WHERE d.dept_code = $1 AND e.semester = $2 AND e.academic_year = $3`
+        : `WHERE d.dept_code = $1 AND e.semester = $2`
+
+      const { rows } = await query(
+        `SELECT
+           COUNT(*) FILTER (WHERE ct_status='Approved' AND hod_status='Approved') AS eligible,
+           COUNT(*) FILTER (WHERE ct_status='Pending'  OR hod_status='Pending')  AS medical,
+           COUNT(*) FILTER (WHERE ct_status='Rejected' OR hod_status='Rejected') AS not_eligible,
+           COUNT(*) AS total
+         FROM eligibility_list e
+         JOIN student s ON s.student_id = e.student_id
+         JOIN department d ON d.dept_id = s.dept_id
+        ${where}`,
+        params,
+      )
+
+      const { rows: subjectRows } = await query(
+        `SELECT sub.subject_name AS subject,
+           COUNT(*) FILTER (WHERE e.ct_status='Approved' AND e.hod_status='Approved') AS eligible,
+           COUNT(*) FILTER (WHERE e.ct_status='Pending'  OR  e.hod_status='Pending')  AS medical_review,
+           COUNT(*) FILTER (WHERE e.ct_status='Rejected' OR  e.hod_status='Rejected') AS not_eligible
+         FROM eligibility_list e
+         JOIN student s ON s.student_id = e.student_id
+         JOIN department d ON d.dept_id = s.dept_id
+         JOIN subject sub ON sub.subject_id = e.subject_id
+        ${where}
+        GROUP BY sub.subject_name
+        ORDER BY sub.subject_name`,
+        params,
+      )
+
+      return { rows, subjectRows }
     }
 
-    const { rows } = await query(
-      `SELECT
-         COUNT(*) FILTER (WHERE ct_status='Approved' AND hod_status='Approved') AS eligible,
-         COUNT(*) FILTER (WHERE ct_status='Pending'  OR hod_status='Pending')  AS medical,
-         COUNT(*) FILTER (WHERE ct_status='Rejected' OR hod_status='Rejected') AS not_eligible,
-         COUNT(*) AS total
-       FROM eligibility_list e
-       JOIN student s ON s.student_id = e.student_id
-       JOIN department d ON d.dept_id = s.dept_id
-      ${baseWhere}`,
-      baseParams,
-    )
-
-    const { rows: subjectRows } = await query(
-      `SELECT sub.subject_name AS subject,
-         COUNT(*) FILTER (WHERE e.ct_status='Approved' AND e.hod_status='Approved') AS eligible,
-         COUNT(*) FILTER (WHERE e.ct_status='Pending'  OR  e.hod_status='Pending')  AS medical_review,
-         COUNT(*) FILTER (WHERE e.ct_status='Rejected' OR  e.hod_status='Rejected') AS not_eligible
-       FROM eligibility_list e
-       JOIN student s ON s.student_id = e.student_id
-       JOIN department d ON d.dept_id = s.dept_id
-       JOIN subject sub ON sub.subject_id = e.subject_id
-      ${baseWhere}
-      GROUP BY sub.subject_name
-      ORDER BY sub.subject_name`,
-      baseParams,
-    )
+    // If the year-filtered aggregate comes back empty (year mismatch — records
+    // listing ignores year), re-run once without the academic-year condition.
+    let { rows, subjectRows } = await runAggregate(Boolean(normYear))
+    if (normYear && Number(rows[0].total) === 0) {
+      ({ rows, subjectRows } = await runAggregate(false))
+    }
 
     const r = rows[0]
     res.json({
@@ -252,13 +264,25 @@ router.post('/:studentId/documents', upload.single('file'), async (req, res, nex
 
 router.post('/import', upload.single('file'), async (req, res, next) => {
   try {
-    if (!req.file) {
+    if (!req.file || !req.file.size) {
       return res.status(400).json({ error: 'BAD_REQUEST', message: 'file field is required' })
     }
 
-    const wb = XLSX.read(req.file.buffer, { type: 'buffer' })
-    const ws = wb.Sheets[wb.SheetNames[0]]
-    const data = XLSX.utils.sheet_to_json(ws, { defval: '' })
+    let data
+    try {
+      const wb = XLSX.read(req.file.buffer, { type: 'buffer' })
+      const ws = wb.Sheets[wb.SheetNames[0]]
+      if (!ws) throw new Error('empty workbook')
+      data = XLSX.utils.sheet_to_json(ws, { defval: '' })
+    } catch {
+      return res.status(400).json({
+        error: 'BAD_REQUEST',
+        message: 'Could not read the file. Upload a valid CSV or Excel workbook (.csv, .xlsx, .xls) with a header row.',
+      })
+    }
+    if (!Array.isArray(data) || data.length === 0) {
+      return res.status(400).json({ error: 'BAD_REQUEST', message: 'No data rows found in the file.' })
+    }
 
     // Normalize header names
     const normalise = (obj) => {
@@ -269,42 +293,158 @@ router.post('/import', upload.single('file'), async (req, res, next) => {
       return out
     }
 
-    const SEM_ROMAN = { I:1,II:2,III:3,IV:4,V:5,VI:6,VII:7,VIII:8 }
+    const SEM_ROMAN = { I:1, II:2, III:3, IV:4, V:5, VI:6, VII:7, VIII:8 }
 
-    const records = []
-    for (const raw of data) {
-      const r = normalise(raw)
-      const usn        = String(r['usn'] || '').trim()
-      const name       = String(r['student_name'] || '').trim()
-      const dept       = String(r['department'] || '').trim()
-      const semRaw     = String(r['semester'] || '').trim().toUpperCase()
-      const semNum     = SEM_ROMAN[semRaw] || parseInt(semRaw, 10) || null
-      const subCode    = String(r['subject_code'] || '').trim()
-      const subName    = String(r['subject_name'] || '').trim()
-      const attendance = parseFloat(r['attendance'] || 0)
-      const internal   = parseFloat(r['internal_(50)'] || r['internal'] || 0)
-      const cca        = parseFloat(r['cca_(50)'] || r['cca'] || 0)
+    // Department lookup (case-insensitive on dept_code)
+    const { rows: deptRows } = await query('SELECT dept_id, dept_code FROM department')
+    const deptByLower = new Map(deptRows.map(d => [d.dept_code.toLowerCase(), d.dept_id]))
 
-      if (!usn) continue
+    const importedUsns = []
+    const errors = []
+    let imported = 0
+    let duplicates = 0
 
-      records.push({
-        usn,
-        name,
-        department: dept,
-        semester:   semNum,
-        subjectCode: subCode,
-        subject:    subName,
-        attendance,
-        internal,
-        cca,
-        medical:    '–',
-        status:     (attendance >= 75 && (internal + cca) >= 40) ? 'Eligible'
-                     : (attendance >= 60) ? 'Medical Review' : 'Not Eligible',
-        reason: '–',
-      })
+    for (let i = 0; i < data.length; i++) {
+      const rowNo = i + 1
+      const r = normalise(data[i])
+
+      const usn        = String(r['usn'] ?? '').trim()
+      const name       = String(r['student_name'] ?? '').trim()
+      const deptInput  = String(r['department'] ?? '').trim()
+      const semRaw     = String(r['semester'] ?? '').trim().toUpperCase()
+      const semNum     = SEM_ROMAN[semRaw] ?? parseInt(semRaw, 10)
+      const subCode    = String(r['subject_code'] ?? '').trim()
+      const subName    = String(r['subject_name'] ?? '').trim()
+      const attendance = parseFloat(String(r['attendance'] ?? '').trim())
+      const internal   = parseFloat(String(r['internal_(50)'] ?? r['internal'] ?? '').trim())
+      const cca        = parseFloat(String(r['cca_(50)'] ?? r['cca'] ?? '').trim())
+      const admissionNo = String(r['admission_no'] ?? r['admissionno'] ?? '').trim()
+      const emailIn     = String(r['email'] ?? '').trim()
+      const batchYear   = parseInt(String(r['batch_year'] ?? '').trim(), 10)
+      const academicYear = String(r['academic_year'] ?? '').trim().replace(/\u2013/g, '-') || '2024-25'
+
+      // ── Row validation ──────────────────────────────────────────────────
+      if (!usn) { errors.push({ row: rowNo, message: 'USN is required' }); continue }
+      if (usn.length > 20) { errors.push({ row: rowNo, message: 'USN must be at most 20 characters' }); continue }
+      if (!name) { errors.push({ row: rowNo, message: 'Student Name is required' }); continue }
+      const deptId = deptByLower.get(deptInput.toLowerCase())
+      if (!deptId) { errors.push({ row: rowNo, message: `Unknown department "${deptInput || '(blank)'}" — must match an existing department code` }); continue }
+      if (isNaN(semNum) || semNum < 1 || semNum > 8) { errors.push({ row: rowNo, message: 'Semester must be a number between 1 and 8' }); continue }
+      if (!subCode) { errors.push({ row: rowNo, message: 'Subject Code is required' }); continue }
+      if (!subName) { errors.push({ row: rowNo, message: 'Subject Name is required' }); continue }
+      if (isNaN(attendance) || attendance < 0 || attendance > 100) { errors.push({ row: rowNo, message: 'Attendance must be a number between 0 and 100' }); continue }
+      if (isNaN(internal) || internal < 0 || internal > 50) { errors.push({ row: rowNo, message: 'Internal (50) must be a number between 0 and 50' }); continue }
+      if (isNaN(cca) || cca < 0 || cca > 50) { errors.push({ row: rowNo, message: 'CCA (50) must be a number between 0 and 50' }); continue }
+
+      // ── Per-row transaction ─────────────────────────────────────────────
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+
+        // Duplicate USN → skip
+        const { rows: existing } = await client.query(
+          'SELECT student_id FROM student WHERE usn = $1',
+          [usn]
+        )
+        if (existing.length) {
+          await client.query('ROLLBACK')
+          duplicates++
+          continue
+        }
+
+        // A faculty row is required for student_academic_performance
+        const { rows: facRows } = await client.query(
+          'SELECT faculty_id FROM faculty WHERE dept_id = $1 ORDER BY faculty_id LIMIT 1',
+          [deptId]
+        )
+        if (!facRows.length) {
+          await client.query('ROLLBACK')
+          errors.push({ row: rowNo, message: `No faculty exists in department "${deptInput}" to attach the academic record` })
+          continue
+        }
+        const facultyId = facRows[0].faculty_id
+
+        // Subject: reuse by code, then by (dept, name, semester); else create
+        let subjectId
+        const { rows: byCode } = await client.query(
+          'SELECT subject_id FROM subject WHERE subject_code = $1',
+          [subCode]
+        )
+        if (byCode.length) {
+          subjectId = byCode[0].subject_id
+        } else {
+          const { rows: byName } = await client.query(
+            'SELECT subject_id FROM subject WHERE dept_id = $1 AND subject_name = $2 AND semester = $3',
+            [deptId, subName, semNum]
+          )
+          if (byName.length) {
+            subjectId = byName[0].subject_id
+          } else {
+            const { rows: insSub } = await client.query(
+              `INSERT INTO subject (subject_code, subject_name, dept_id, semester, credits, subject_type)
+               VALUES ($1,$2,$3,$4,3,'Theory') RETURNING subject_id`,
+              [subCode, subName, deptId, semNum]
+            )
+            subjectId = insSub[0].subject_id
+          }
+        }
+
+        // Student (new — duplicates already skipped)
+        const genAdmission = admissionNo || `IMP${Date.now().toString(36)}${rowNo}`
+        const genEmail = emailIn || `${usn.toLowerCase()}@svce.edu`
+        const { rows: insStu } = await client.query(
+          `INSERT INTO student (usn, admission_no, email, dept_id, full_name, course_name, batch_year, semester, academic_year)
+           VALUES ($1,$2,$3,$4,$5,'B.E.',$6,$7,$8) RETURNING student_id`,
+          [usn, genAdmission, genEmail, deptId, name, isNaN(batchYear) ? 2024 : batchYear, semNum, academicYear]
+        )
+        const studentId = insStu[0].student_id
+
+        // Academic performance
+        await client.query(
+          `INSERT INTO student_academic_performance
+             (student_id, subject_id, faculty_id, academic_year, semester, assignment_type, ia_marks, assignment_marks, attendance_pct, is_submitted)
+           VALUES ($1,$2,$3,$4,$5,'Import',$6,$7,$8,TRUE)`,
+          [studentId, subjectId, facultyId, academicYear, semNum, internal, cca, attendance]
+        )
+
+        // Eligibility (derived via the seed rule)
+        const marksOK = (internal + cca) >= 40
+        const attOK   = attendance >= 75
+        let ctStatus, hodStatus
+        if (marksOK && attOK)      { ctStatus = 'Approved'; hodStatus = 'Approved' }
+        else if (attendance >= 60) { ctStatus = 'Pending';  hodStatus = 'Pending'  }
+        else                       { ctStatus = 'Rejected'; hodStatus = 'Rejected' }
+
+        await client.query(
+          `INSERT INTO eligibility_list
+             (student_id, subject_id, academic_year, semester, marks_ok, attendance_ok, ct_status, hod_status, remarks, approved_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           ON CONFLICT (student_id, subject_id, academic_year, semester) DO UPDATE
+             SET marks_ok = EXCLUDED.marks_ok,
+                 attendance_ok = EXCLUDED.attendance_ok,
+                 ct_status = EXCLUDED.ct_status,
+                 hod_status = EXCLUDED.hod_status,
+                 remarks = EXCLUDED.remarks`,
+          [
+            studentId, subjectId, academicYear, semNum,
+            marksOK, attOK, ctStatus, hodStatus,
+            'Imported via Import Student Data',
+            ctStatus === 'Approved' ? new Date() : null,
+          ]
+        )
+
+        await client.query('COMMIT')
+        imported++
+        importedUsns.push(usn)
+      } catch (rowErr) {
+        await client.query('ROLLBACK').catch(() => {})
+        errors.push({ row: rowNo, message: rowErr.message || 'database error while inserting this row' })
+      } finally {
+        client.release()
+      }
     }
 
-    res.json(records)
+    res.json({ imported, duplicates, errors, importedUsns })
   } catch (err) { next(err) }
 })
 

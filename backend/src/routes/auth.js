@@ -21,6 +21,62 @@ function getSession(req) {
   return token ? sessions.get(token) : null
 }
 
+/** Route middleware: 401 unless a valid Bearer token is present. */
+function requireAuth(req, res, next) {
+  const session = getSession(req)
+  if (!session) {
+    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Not authenticated' })
+  }
+  req.session = session
+  next()
+}
+
+/**
+ * Resolve the full profile row for a session user across admin/faculty/hod.
+ * Returns { id, name, email, role, department, code } or null.
+ */
+async function resolveProfile(session) {
+  const id = Number(session.id)
+  if (session.role === 'faculty') {
+    const { rows } = await query(
+      `SELECT f.faculty_id AS id, f.full_name AS name, f.email, 'faculty' AS role,
+              d.dept_name AS department, f.faculty_code AS code
+         FROM faculty f
+         JOIN department d ON d.dept_id = f.dept_id
+        WHERE f.faculty_id = $1`, [id],
+    )
+    return rows[0] || null
+  }
+  if (session.role === 'hod') {
+    const { rows } = await query(
+      `SELECT h.hod_id AS id, h.full_name AS name, h.email, 'hod' AS role,
+              d.dept_name AS department, h.employee_code AS code
+         FROM hod h
+         JOIN department d ON d.dept_id = h.dept_id
+        WHERE h.hod_id = $1`, [id],
+    )
+    return rows[0] || null
+  }
+  /* Admin roles (Principal, ExamCell, …) */
+  const { rows } = await query(
+    `SELECT admin_id AS id, full_name AS name, email, role_type AS role,
+            NULL AS department, admin_code AS code
+       FROM admin
+      WHERE admin_id = $1`, [id],
+  )
+  return rows[0] || null
+}
+
+/** Keep every live token for this user in step with their updated name/email. */
+function refreshSessions(user) {
+  for (const entry of sessions.values()) {
+    if (String(entry.id) === String(user.id) && entry.role === user.role) {
+      entry.name = user.name
+      entry.email = user.email
+    }
+  }
+}
+
 router.post('/login', async (req, res, next) => {
   try {
     const { username, password } = req.body || {}
@@ -84,4 +140,51 @@ router.get('/me', (req, res) => {
   res.json(session)
 })
 
+/* GET /auth/profile — full profile (name, email, role, department, code). */
+router.get('/profile', requireAuth, async (req, res, next) => {
+  try {
+    const profile = await resolveProfile(req.session)
+    if (!profile) return res.status(404).json({ error: 'NOT_FOUND', message: 'User not found' })
+    res.json(profile)
+  } catch (err) { next(err) }
+})
+
+/* PUT /auth/profile — update name + email for the logged-in user. */
+router.put('/profile', requireAuth, async (req, res, next) => {
+  try {
+    const { name, email } = req.body || {}
+    const cleanName  = typeof name === 'string' ? name.trim() : ''
+    const cleanEmail = typeof email === 'string' ? email.trim() : ''
+
+    if (cleanName.length < 3 || cleanName.length > 100) {
+      return res.status(400).json({ error: 'BAD_REQUEST', message: 'Name must be 3–100 characters' })
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'BAD_REQUEST', message: 'A valid email address is required' })
+    }
+
+    const id  = Number(req.session.id)
+    const role = req.session.role
+
+    if (role === 'faculty') {
+      await query('UPDATE faculty SET full_name=$1, email=$2 WHERE faculty_id=$3', [cleanName, cleanEmail, id])
+    } else if (role === 'hod') {
+      await query('UPDATE hod SET full_name=$1, email=$2 WHERE hod_id=$3', [cleanName, cleanEmail, id])
+    } else {
+      await query('UPDATE admin SET full_name=$1, email=$2 WHERE admin_id=$3', [cleanName, cleanEmail, id])
+    }
+
+    const profile = await resolveProfile(req.session)
+    refreshSessions(profile)
+
+    res.json(profile)
+  } catch (err) {
+    if (err && err.code === '23505') {
+      return res.status(409).json({ error: 'CONFLICT', message: 'Email already in use' })
+    }
+    next(err)
+  }
+})
+
 module.exports = router
+module.exports.requireAuth = requireAuth

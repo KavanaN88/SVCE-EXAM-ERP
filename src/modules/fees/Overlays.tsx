@@ -1,31 +1,168 @@
 import { useState } from 'react';
 import { Asset, Close, Modal } from './components';
-import { emptyFilters, fields, records, type Filters, type Student } from './model';
+import { emptyFilters, type Filters, type Student } from './model';
 
-export function FilterDialog({ kind, initial, onApply, onClose }: {
-  kind: 'filter' | 'sort'; initial: Filters; onApply: (value: Filters) => void; onClose: () => void;
+export function FilterDialog({
+  kind,
+  initial,
+  onApply,
+  onClose,
+}: {
+  kind: 'filter' | 'sort'
+  initial: Filters
+  onApply: (value: Filters) => void
+  onClose: () => void
 }) {
-  const [draft, setDraft] = useState({ ...initial });
-  const [sectionOpen, setSectionOpen] = useState(false);
-  const title = kind === 'filter' ? 'Filter' : 'Sort';
-  return <Modal className="filter-modal" label={title} onClose={onClose}>
-    <h2>{title}</h2><Close onClose={onClose} /><p className="filter-caption">{title} by</p>
-    <div className="filter-fields">
-      {fields.map(([key, label]) => <div className="field-wrap" key={key}>
-        {key === 'sec' && kind === 'filter' ? <>
-          <button className="field-control" onClick={() => setSectionOpen(!sectionOpen)} aria-expanded={sectionOpen}>{draft.sec ? `SEC: ${draft.sec}` : label}<span>⌄</span></button>
-          {sectionOpen && <div className="section-options" role="menu" aria-label={`Choose section · Sem ${draft.sem || 'V'}`}>
-            {['', 'A', 'B'].map(value => <button key={value} role="menuitem" onClick={() => { setDraft({ ...draft, sec: value }); setSectionOpen(false); }}>{value ? `Section ${value}` : 'All sections'}</button>)}
-          </div>}
-        </> : <select className="field-control" aria-label={`${title} by ${label}`} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}>
-          <option value="">{label}</option>
-          {kind === 'sort' ? <><option value="asc">{label}: Ascending</option><option value="desc">{label}: Descending</option></> :
-            [...new Set(records.map(row => row[key]))].map(value => <option key={value} value={value}>{value}</option>)}
-        </select>}
-      </div>)}
-    </div>
-    <div className="filter-footer"><button className="primary" onClick={() => onApply(draft)}>Apply Filters</button><button className="secondary" onClick={() => { setDraft({ ...emptyFilters }); onApply({ ...emptyFilters }); }}>Clear All</button></div>
-  </Modal>;
+  const [draft, setDraft] = useState({ ...initial })
+
+  const sortFields = [
+    ['usn', 'USN'],
+    ['name', 'Student Name'],
+    ['sem', 'Semester'],
+    ['sec', 'Section'],
+    ['fee', 'Fee Amount'],
+    ['paid', 'Paid Amount'],
+    ['balance', 'Balance'],
+    ['status', 'Payment Status'],
+  ] as const
+
+  const selectedSortKey =
+    sortFields.find(([key]) => draft[key])?.[0] || 'usn'
+
+  const selectedSortOrder =
+    draft[selectedSortKey] === 'desc' ? 'desc' : 'asc'
+
+  const updateSort = (key: string, direction: string) => {
+    const next = { ...emptyFilters }
+    next[key as keyof Filters] = direction
+    setDraft(next)
+  }
+
+  return (
+    <Modal
+      className="filter-modal"
+      label={kind === 'filter' ? 'Filter Records' : 'Sort Records'}
+      onClose={onClose}
+    >
+      <h2>{kind === 'filter' ? 'Filter Records' : 'Sort Records'}</h2>
+      <Close onClose={onClose} />
+
+      <p className="filter-caption">
+        {kind === 'filter'
+          ? 'Choose the student records you want to view.'
+          : 'Choose how the student records should be arranged.'}
+      </p>
+
+      <div className="filter-fields">
+        {kind === 'filter' ? (
+          <>
+            <div className="field-wrap">
+              <label>Semester</label>
+              <select
+                className="field-control"
+                value={draft.sem}
+                onChange={e =>
+                  setDraft({ ...draft, sem: e.target.value })
+                }
+              >
+                <option value="">All Semesters</option>
+                {['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'].map(
+                  sem => (
+                    <option key={sem} value={sem}>
+                      Semester {sem}
+                    </option>
+                  ),
+                )}
+              </select>
+            </div>
+
+            <div className="field-wrap">
+              <label>Section</label>
+              <select
+                className="field-control"
+                value={draft.sec}
+                onChange={e =>
+                  setDraft({ ...draft, sec: e.target.value })
+                }
+              >
+                <option value="">All Sections</option>
+                {['A', 'B', 'C', 'D'].map(sec => (
+                  <option key={sec} value={sec}>
+                    Section {sec}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field-wrap">
+              <label>Payment Status</label>
+              <select
+                className="field-control"
+                value={draft.status}
+                onChange={e =>
+                  setDraft({ ...draft, status: e.target.value })
+                }
+              >
+                <option value="">All Statuses</option>
+                <option value="Paid">Paid</option>
+                <option value="Pending">Pending</option>
+                <option value="Overdue">Overdue</option>
+              </select>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="field-wrap">
+              <label>Sort By</label>
+              <select
+                className="field-control"
+                value={selectedSortKey}
+                onChange={e =>
+                  updateSort(e.target.value, selectedSortOrder)
+                }
+              >
+                {sortFields.map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field-wrap">
+              <label>Order</label>
+              <select
+                className="field-control"
+                value={selectedSortOrder}
+                onChange={e =>
+                  updateSort(selectedSortKey, e.target.value)
+                }
+              >
+                <option value="asc">Ascending</option>
+                <option value="desc">Descending</option>
+              </select>
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="filter-footer">
+        <button className="primary" onClick={() => onApply(draft)}>
+          {kind === 'filter' ? 'Apply Filters' : 'Apply Sort'}
+        </button>
+
+        <button
+          className="secondary"
+          onClick={() => {
+            setDraft({ ...emptyFilters })
+            onApply({ ...emptyFilters })
+          }}
+        >
+          Clear All
+        </button>
+      </div>
+    </Modal>
+  )
 }
 
 export function ReminderDialog({ student, onClose }: { student: Student; onClose: () => void }) {

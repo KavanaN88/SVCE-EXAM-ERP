@@ -21,6 +21,7 @@ const eligibilityRouter = require('./routes/eligibility')
 const hallticketRouter  = require('./routes/hallticket')
 const metaRouter        = require('./routes/meta')
 const adminRouter       = require('./routes/admin')
+const settingsRouter    = require('./routes/settings')
 
 const PORT    = Number(process.env.PORT || 8080)
 const ORIGINS = (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(s => s.trim())
@@ -45,6 +46,7 @@ app.use('/api/v1/eligibility',  eligibilityRouter)
 app.use('/api/v1/hallticket',   hallticketRouter)
 app.use('/api/v1/meta',         metaRouter)
 app.use('/api/v1/admin',        adminRouter)
+app.use('/api/v1/settings',     settingsRouter)
 
 // Health check
 app.get('/health', (_req, res) => res.json({ status: 'ok', uptime: process.uptime() }))

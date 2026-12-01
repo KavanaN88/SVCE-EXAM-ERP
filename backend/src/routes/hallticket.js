@@ -6,7 +6,7 @@
  * GET  /hallticket/stats     → generation statistics
  */
 const express = require('express')
-const { query } = require('../db/pool')
+const { pool, query } = require('../db/pool')
 
 const router = express.Router()
 
@@ -96,45 +96,65 @@ router.post('/generate', async (req, res, next) => {
       return res.status(400).json({ error: 'BAD_REQUEST', message: 'studentIds must be a non-empty array' })
     }
 
+    // The whole batch runs inside a single transaction: either every
+    // student's tickets are persisted or none are.
+    const client = await pool.connect()
     let generated = 0
-    for (const compositeId of studentIds) {
-      // compositeId format: year-sem-dept-programme-student_id
-      const parts = compositeId.split('-')
-      const studentId = parseInt(parts[parts.length - 1], 10)
-      if (isNaN(studentId)) continue
+    let skipped = 0
+    try {
+      await client.query('BEGIN')
 
-      // Find the exam linked to this student's total_eligible_list row
-      const { rows: telRows } = await query(
-        `SELECT tel.total_elig_id, tel.exam_id, s.usn
-           FROM total_eligible_list tel
-           JOIN student s ON s.student_id = tel.student_id
-          WHERE tel.student_id = $1 LIMIT 1`,
-        [studentId],
-      )
-      if (!telRows.length) continue
-      const tel = telRows[0]
+      for (const compositeId of studentIds) {
+        // compositeId format: year-sem-dept-programme-student_id
+        const parts = String(compositeId).split('-')
+        const studentId = parseInt(parts[parts.length - 1], 10)
+        if (isNaN(studentId)) { skipped++; continue }
 
-      // Insert or ignore hall_ticket
-      const { rows: existing } = await query(
-        'SELECT hall_ticket_id FROM hall_ticket WHERE student_id=$1 AND exam_id=$2',
-        [studentId, tel.exam_id],
-      )
-      if (!existing.length) {
-        const ticketNum = `HT-${tel.exam_id}-${tel.total_elig_id}`
-        await query(
-          `INSERT INTO hall_ticket (ticket_number, student_id, exam_id, total_elig_id, issued_status)
-           VALUES ($1,$2,$3,$4,'Issued')`,
-          [ticketNum, studentId, tel.exam_id, tel.total_elig_id],
+        // Every total_eligible_list row for this student, one per distinct
+        // exam (a student may sit for more than one exam).
+        const { rows: telRows } = await client.query(
+          `SELECT DISTINCT ON (exam_id) total_elig_id, exam_id
+             FROM total_eligible_list
+            WHERE student_id = $1
+            ORDER BY exam_id, total_elig_id`,
+          [studentId],
         )
-      } else {
-        await query(
-          `UPDATE hall_ticket SET issued_status='Issued' WHERE student_id=$1 AND exam_id=$2`,
-          [studentId, tel.exam_id],
-        )
+        if (!telRows.length) { skipped++; continue }
+
+        for (const tel of telRows) {
+          const { rows: existing } = await client.query(
+            'SELECT hall_ticket_id, issued_status FROM hall_ticket WHERE student_id=$1 AND exam_id=$2',
+            [studentId, tel.exam_id],
+          )
+          if (existing.length) {
+            if (existing[0].issued_status === 'Issued') { skipped++; continue }
+            // A ticket row exists but was never issued — issue it now.
+            await client.query(
+              `UPDATE hall_ticket SET issued_status='Issued', issued_at=CURRENT_TIMESTAMP
+                WHERE hall_ticket_id=$1`,
+              [existing[0].hall_ticket_id],
+            )
+            generated++
+            continue
+          }
+          const ticketNum = `HT-${tel.exam_id}-${tel.total_elig_id}`
+          await client.query(
+            `INSERT INTO hall_ticket (ticket_number, student_id, exam_id, total_elig_id, issued_status)
+             VALUES ($1,$2,$3,$4,'Issued')`,
+            [ticketNum, studentId, tel.exam_id, tel.total_elig_id],
+          )
+          generated++
+        }
       }
-      generated++
+
+      await client.query('COMMIT')
+      res.json({ generated, skipped })
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
+      next(err)
+    } finally {
+      client.release()
     }
-    res.json({ generated })
   } catch (err) { next(err) }
 })
 

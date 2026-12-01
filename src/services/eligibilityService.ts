@@ -1,7 +1,7 @@
 /**
  * eligibilityService.ts
  */
-import { USE_MOCKS, apiFetch } from './api'
+import { USE_MOCKS, apiFetch, API_BASE } from './api'
 import type { Student } from '../modules/eligibility/types'
 
 export type EligibilitySummary = {
@@ -86,7 +86,8 @@ export async function getEligibilitySummary(
     params: {
       department,
       semester,
-      ...(academicYear ? { academic_year: academicYear } : {}),
+      // Normalize en-dash to hyphen before the request (seeded rows use '2024-25')
+      ...(academicYear ? { academic_year: academicYear.replace(/\u2013/g, '-') } : {}),
     },
   })
 }
@@ -125,19 +126,59 @@ export async function getDuplicates(): Promise<{ usnDuplicates: DuplicateGroup[]
 }
 
 /**
- * POST /eligibility/import
- * Accepts multipart/form-data with an Excel or CSV file.
+ * GET /admin/reports/eligibility — per-department eligibility aggregates.
  */
-export async function importEligibilityData(file: File): Promise<Student[]> {
+export type DepartmentReportRow = {
+  dept_code: string
+  dept_name: string
+  eligible: number
+  medical_review: number
+  not_eligible: number
+  total: number
+}
+
+export async function getDepartmentReports(): Promise<DepartmentReportRow[]> {
+  if (USE_MOCKS) return []
+  return apiFetch<DepartmentReportRow[]>('/admin/reports/eligibility')
+}
+
+/**
+ * POST /eligibility/import — multipart upload; the backend validates each row,
+ * skips duplicate USNs, and persists valid rows to PostgreSQL.
+ */
+export type ImportRowError = { row: number; message: string }
+
+export type ImportSummary = {
+  imported: number
+  duplicates: number
+  errors: ImportRowError[]
+  importedUsns: string[]
+}
+
+export async function importEligibilityData(file: File): Promise<ImportSummary> {
   if (USE_MOCKS) {
-    return []
+    return { imported: 0, duplicates: 0, errors: [], importedUsns: [] }
   }
   const form = new FormData()
   form.append('file', file)
-  const response = await fetch(`${(await import('./api')).API_BASE}/eligibility/import`, {
+
+  // Bearer token (apiFetch cannot be used — the body is multipart)
+  let auth: Record<string, string> = {}
+  try {
+    const token = JSON.parse(localStorage.getItem('svce_session') ?? 'null')?.token
+    if (token) auth = { Authorization: `Bearer ${token}` }
+  } catch { /* malformed stored session — proceed without header */ }
+
+  const response = await fetch(`${API_BASE}/eligibility/import`, {
     method: 'POST',
+    headers: { Accept: 'application/json', ...auth },
     body: form,
   })
-  if (!response.ok) throw new Error(`Import failed: ${response.statusText}`)
-  return response.json()
+  if (!response.ok) {
+    const text = await response.text().catch(() => response.statusText)
+    let message = text
+    try { message = JSON.parse(text).message ?? text } catch { /* plain text */ }
+    throw new Error(message || `Import failed: ${response.statusText}`)
+  }
+  return response.json() as Promise<ImportSummary>
 }

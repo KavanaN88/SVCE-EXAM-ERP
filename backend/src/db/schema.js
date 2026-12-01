@@ -276,6 +276,14 @@ CREATE TABLE IF NOT EXISTS eligibility_status_log (
     changed_by VARCHAR(100),
     changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS user_settings (
+    user_key TEXT NOT NULL,
+    setting_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_key, setting_key)
+);
 `
 
 async function initSchema() {

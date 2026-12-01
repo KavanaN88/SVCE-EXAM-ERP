@@ -288,6 +288,7 @@ export function Toast({ message }: { message: string }) {
   return <div className="ds-toast" role="status">{message}</div>
 }
 
+
 /* ════════════════════════════════════════════════════════════════════════════
    useToast helper hook
    ════════════════════════════════════════════════════════════════════════════ */
@@ -315,3 +316,5 @@ export function useToast(durationMs = 3000) {
 
   return { message, show }
 }
+
+

@@ -10,16 +10,16 @@ const { query } = require('../db/pool')
 
 const router = express.Router()
 
-const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-const DAYS   = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 function fmtDate(d) {
   if (!d) return null
   const dt = new Date(d)
   return {
-    date:    dt.toISOString().slice(0, 10),
-    day:     String(dt.getUTCDate()),
-    month:   MONTHS[dt.getUTCMonth()],
+    date: dt.toISOString().slice(0, 10),
+    day: String(dt.getUTCDate()),
+    month: MONTHS[dt.getUTCMonth()],
     weekday: DAYS[dt.getUTCDay()],
   }
 }
@@ -49,6 +49,67 @@ router.get('/announcements', async (_req, res, next) => {
   } catch (err) { next(err) }
 })
 
+// this is added for edit and view for announcement
+// Get all active events/announcements
+router.get('/announcements/all', async (_req, res, next) => {
+  try {
+    const { rows } = await query(
+      `SELECT announcement_id AS id,
+              title,
+              body,
+              TO_CHAR(deadline, 'YYYY-MM-DD') AS deadline
+       FROM announcement
+       WHERE is_active = TRUE
+       ORDER BY deadline ASC NULLS LAST`
+    )
+
+    res.json(rows)
+  } catch (err) {
+    next(err)
+  }
+})
+
+// Update an event/announcement
+router.patch('/announcements/:id', async (req, res, next) => {
+  try {
+    const id = Number.parseInt(req.params.id, 10)
+    const { title, body, deadline } = req.body || {}
+
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ message: 'Invalid event ID' })
+    }
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ message: 'Title is required' })
+    }
+
+    if (deadline && !/^\\d{4}-\\d{2}-\\d{2}$/.test(deadline)) {
+      return res.status(400).json({ message: 'Invalid deadline' })
+    }
+
+    const { rows } = await query(
+      `UPDATE announcement
+       SET title = $1,
+           body = $2,
+           deadline = $3
+       WHERE announcement_id = $4
+         AND is_active = TRUE
+       RETURNING announcement_id AS id, title, body,
+                 TO_CHAR(deadline, 'YYYY-MM-DD') AS deadline`,
+      [String(title).trim(), body || '', deadline || null, id]
+    )
+
+    if (!rows.length) {
+      return res.status(404).json({ message: 'Event not found' })
+    }
+
+    res.json(rows[0])
+  } catch (err) {
+    next(err)
+  }
+})
+
+
 router.get('/analytics', async (_req, res, next) => {
   try {
     const { rows } = await query(
@@ -63,13 +124,129 @@ router.get('/analytics', async (_req, res, next) => {
     const total = Number(r.total) || 1 // avoid div-by-zero
     const totalStudents = (await query('SELECT COUNT(DISTINCT student_id)::int AS c FROM student')).rows[0].c
     res.json({
-      eligible:       Math.round((Number(r.eligible_count) / total) * 1000) / 10,
-      medicalPending: Math.round((Number(r.medical_count)  / total) * 1000) / 10,
-      notEligible:    Math.round((Number(r.not_eligible_count) / total) * 1000) / 10,
+      eligible: Math.round((Number(r.eligible_count) / total) * 1000) / 10,
+      medicalPending: Math.round((Number(r.medical_count) / total) * 1000) / 10,
+      notEligible: Math.round((Number(r.not_eligible_count) / total) * 1000) / 10,
       totalStudents,
     })
   } catch (err) { next(err) }
 })
+
+// GET /dashboard/analytics/details
+// Returns paginated student-subject records for a selected status.
+router.get('/analytics/details', async (req, res, next) => {
+  try {
+    const type = String(req.query.type || '')
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1)
+    const limit = 10
+    const offset = (page - 1) * limit
+
+    const allowedTypes = [
+      'Eligible',
+      'Medical Review',
+      'Not Eligible',
+    ]
+
+    if (!allowedTypes.includes(type)) {
+      return res.status(400).json({
+        message: 'Invalid eligibility type',
+      })
+    }
+
+    let statusCondition = ''
+
+    if (type === 'Eligible') {
+      statusCondition = `
+        e.ct_status = 'Approved'
+        AND e.hod_status = 'Approved'
+      `
+    } else if (type === 'Medical Review') {
+      statusCondition = `
+        (e.ct_status = 'Pending'
+        OR e.hod_status = 'Pending')
+        AND e.ct_status != 'Rejected'
+        AND e.hod_status != 'Rejected'
+      `
+    } else {
+      statusCondition = `
+        e.ct_status = 'Rejected'
+        OR e.hod_status = 'Rejected'
+      `
+    }
+
+    const countResult = await query(
+      `SELECT COUNT(*)::int AS total
+       FROM eligibility_list e
+       WHERE ${statusCondition}`
+    )
+
+    const total = countResult.rows[0].total
+
+    const { rows } = await query(
+      `SELECT
+          s.usn,
+          s.full_name AS name,
+          sub.subject_code AS subject_code,
+
+          COALESCE(perf.attendance, 0) AS attendance,
+
+          COALESCE(perf.internal_marks, 0)
+          + COALESCE(perf.assignment_marks, 0) AS marks
+
+       FROM eligibility_list e
+
+       JOIN student s
+         ON s.student_id = e.student_id
+
+       JOIN subject sub
+         ON sub.subject_id = e.subject_id
+
+       LEFT JOIN (
+         SELECT
+           student_id,
+           subject_id,
+           academic_year,
+           semester,
+           MAX(attendance_pct) AS attendance,
+           MAX(ia_marks) AS internal_marks,
+           MAX(assignment_marks) AS assignment_marks
+         FROM student_academic_performance
+         GROUP BY student_id, subject_id, academic_year, semester
+       ) perf
+         ON perf.student_id = e.student_id
+        AND perf.subject_id = e.subject_id
+        AND perf.academic_year = e.academic_year
+        AND perf.semester = e.semester
+
+       WHERE ${statusCondition}
+
+       ORDER BY s.usn, sub.subject_code
+
+       LIMIT $1 OFFSET $2`,
+      [limit, offset]
+    )
+
+    res.json({
+      records: rows.map(row => ({
+        usn: row.usn,
+        name: row.name,
+        subjectCode: row.subject_code,
+        attendance: Number(row.attendance) || 0,
+        marks: Number(row.marks) || 0,
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    })
+
+  } catch (err) {
+    next(err)
+  }
+})
+
 
 router.get('/notifications', async (_req, res, next) => {
   try {
@@ -95,19 +272,74 @@ router.patch('/notifications/:id/read', async (req, res, next) => {
 
 router.patch('/timeline/:id', async (req, res, next) => {
   try {
-    const id = parseInt(req.params.id, 10)
-    if (isNaN(id)) return res.status(400).json({ error: 'BAD_REQUEST', message: 'id must be integer' })
+    const id = Number.parseInt(req.params.id, 10)
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        error: 'BAD_REQUEST',
+        message: 'Invalid timeline event ID',
+      })
+    }
+
     const { title, description, event_date } = req.body || {}
-    if (!title || !String(title).trim()) return res.status(400).json({ error: 'BAD_REQUEST', message: 'title is required' })
-    if (!event_date || isNaN(Date.parse(event_date))) return res.status(400).json({ error: 'BAD_REQUEST', message: 'event_date must be a valid date' })
-    const existing = await query('SELECT event_id FROM timeline_event WHERE event_id=$1', [id])
-    if (!existing.rows.length) return res.status(404).json({ error: 'NOT_FOUND', message: 'timeline event not found' })
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({
+        error: 'BAD_REQUEST',
+        message: 'Event title is required',
+      })
+    }
+
+    // Validate YYYY-MM-DD without timezone conversion
+    if (
+      typeof event_date !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(event_date)
+    ) {
+      return res.status(400).json({
+        error: 'BAD_REQUEST',
+        message: 'Valid event date is required',
+      })
+    }
+
     const { rows } = await query(
-      `UPDATE timeline_event SET title=$1, description=$2, event_date=$3 WHERE event_id=$4 RETURNING *`,
-      [title.trim(), description || '', event_date, id]
+      `UPDATE timeline_event
+       SET title = $1,
+           description = $2,
+           event_date = $3
+       WHERE event_id = $4
+         AND is_active = TRUE
+       RETURNING
+         event_id,
+         event_date,
+         title,
+         description`,
+      [
+        String(title).trim(),
+        description || '',
+        event_date,
+        id,
+      ]
     )
-    res.json({ event_id: rows[0].event_id, ...fmtDate(rows[0].event_date), title: rows[0].title, description: rows[0].description })
-  } catch (err) { next(err) }
+
+    if (!rows.length) {
+      return res.status(404).json({
+        error: 'NOT_FOUND',
+        message: 'Timeline event not found',
+      })
+    }
+
+    const updated = rows[0]
+
+    res.json({
+      event_id: updated.event_id,
+      ...fmtDate(updated.event_date),
+      title: updated.title,
+      description: updated.description,
+    })
+
+  } catch (err) {
+    next(err)
+  }
 })
 
 module.exports = router

@@ -122,3 +122,70 @@ export async function markNotificationRead(id: number): Promise<void> {
   if (USE_MOCKS) return
   await apiFetch<void>('/dashboard/notifications/' + id + '/read', { method: 'PATCH' })
 }
+
+
+// GET all active events
+export async function getAllAnnouncements(): Promise<Announcement[]> {
+  if (USE_MOCKS) return MOCK_ANNOUNCEMENTS
+
+  return apiFetch<Announcement[]>('/dashboard/announcements/all')
+}
+
+// UPDATE an event in PostgreSQL
+export async function updateAnnouncement(
+  id: number,
+  data: { title: string; body: string; deadline: string },
+): Promise<Announcement> {
+  if (USE_MOCKS) {
+    throw new Error('Connect the backend to edit events.')
+  }
+
+  return apiFetch<Announcement>(`/dashboard/announcements/${id}`, {
+    method: 'PATCH',
+    body: data,
+  })
+}
+
+/* ── Analytics student details ───────────────────────────── */
+
+export type AnalyticsStudent = {
+  usn: string
+  name: string
+  subjectCode: string
+  attendance: number
+  marks: number
+}
+
+export type AnalyticsDetailsResponse = {
+  records: AnalyticsStudent[]
+  pagination: {
+    page: number
+    limit: number
+    total: number
+    totalPages: number
+  }
+}
+
+export async function getAnalyticsDetails(
+  type: string,
+  page: number,
+): Promise<AnalyticsDetailsResponse> {
+  if (USE_MOCKS) {
+    return {
+      records: [],
+      pagination: {
+        page,
+        limit: 10,
+        total: 0,
+        totalPages: 0,
+      },
+    }
+  }
+
+  return apiFetch<AnalyticsDetailsResponse>(
+    '/dashboard/analytics/details',
+    {
+      params: { type, page },
+    }
+  )
+}

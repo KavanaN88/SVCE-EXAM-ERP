@@ -29,13 +29,13 @@ export async function getHallTicketStudents(filters: Filters): Promise<Student[]
 /**
  * POST /hallticket/generate
  * Body: { studentIds: string[] }
- * Response: { generated: number }
+ * Response: { generated: number, skipped: number }
  */
 export async function generateHallTickets(
   studentIds: string[],
-): Promise<{ generated: number }> {
-  if (USE_MOCKS) return { generated: studentIds.length }
-  return apiFetch<{ generated: number }>('/hallticket/generate', {
+): Promise<{ generated: number; skipped: number }> {
+  if (USE_MOCKS) return { generated: studentIds.length, skipped: 0 }
+  return apiFetch<{ generated: number; skipped: number }>('/hallticket/generate', {
     method: 'POST',
     body: { studentIds },
   })
