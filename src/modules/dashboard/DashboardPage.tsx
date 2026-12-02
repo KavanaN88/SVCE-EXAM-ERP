@@ -147,9 +147,9 @@ export function DashboardPage() {
         barPct: analytics.eligible,
       },
       {
-        label: 'Medical Review',
-        pct: analytics.medicalPending,
-        barPct: analytics.medicalPending,
+        label: 'Year-Back',
+        pct: analytics.yearBack,
+        barPct: analytics.yearBack,
       },
       {
         label: 'Not Eligible',
@@ -283,7 +283,7 @@ export function DashboardPage() {
         <div className="stats-row" style={{ gridTemplateColumns: 'repeat(4, minmax(0,1fr))' }}>
           <StatCard label="Total Students" value={analytics.totalStudents} />
           <StatCard label="Eligible" value={`${analytics.eligible}%`} sub="of enrolled students" />
-          <StatCard label="Medical Review" value={`${analytics.medicalPending}%`} sub="pending clearance" />
+          <StatCard label="Year-Back" value={`${analytics.yearBack}%`} sub="pending HOD approval" />
           <StatCard label="Not Eligible" value={`${analytics.notEligible}%`} sub="attendance / internal" />
         </div>
       )}

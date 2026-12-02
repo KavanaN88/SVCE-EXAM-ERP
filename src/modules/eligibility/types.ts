@@ -1,4 +1,4 @@
-export type Status = 'Eligible' | 'Medical Review' | 'Not Eligible'
+export type Status = 'Eligible' | 'Not Eligible'
 
 export type Student = {
   usn: string
@@ -15,4 +15,5 @@ export type Student = {
   reason: string
   studentId?: number
   subjectId?: number
+  is_year_back?: boolean
 }

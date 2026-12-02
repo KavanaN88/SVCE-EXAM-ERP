@@ -34,9 +34,12 @@ export type Announcement = {
 
 export type AnalyticsSummary = {
   eligible: number           // percentage
-  medicalPending: number
+  yearBack: number
   notEligible: number
   totalStudents: number
+  eligiblePct: number
+  notEligiblePct: number
+  yearBackPct: number
 }
 
 /* ── Mock data ───────────────────────────────────────────────────────────── */
@@ -56,9 +59,12 @@ const MOCK_ANNOUNCEMENTS: Announcement[] = [
 
 const MOCK_ANALYTICS: AnalyticsSummary = {
   eligible: 86.4,
-  medicalPending: 9.2,
+  yearBack: 9.2,
   notEligible: 4.4,
   totalStudents: 1600,
+  eligiblePct: 86.4,
+  notEligiblePct: 4.4,
+  yearBackPct: 9.2,
 }
 
 /* ── Service functions ───────────────────────────────────────────────────── */

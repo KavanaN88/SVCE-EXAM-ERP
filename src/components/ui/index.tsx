@@ -21,8 +21,13 @@ const BADGE_MAP: Record<string, BadgeVariant> = {
   'Pending Verification':'neutral',
   // Eligibility
   Eligible:        'success',
-  'Medical Review':'warning',
   'Not Eligible':  'danger',
+  // Workflow statuses
+  Draft:     'neutral',
+  Approved:  'success',
+  Rejected:  'danger',
+  Returned:  'warning',
+  'Year-Back': 'info',
 }
 
 export function StatusBadge({ status }: { status: string }) {

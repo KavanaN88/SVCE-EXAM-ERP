@@ -6,13 +6,11 @@ import type { Student } from '../modules/eligibility/types'
 
 export type EligibilitySummary = {
   eligible:      number
-  medicalReview: number
   notEligible:   number
   total:         number
   bySubject?: Array<{
     subject: string
     eligible: number
-    medicalReview: number
     notEligible: number
   }>
 }
@@ -23,13 +21,6 @@ export type EligibilityFilters = {
   subject?:    string
   status?:     string
   search?:     string
-}
-
-export type DocumentRecord = {
-  doc_id: number
-  file_name: string
-  file_type: string
-  uploaded_at: string
 }
 
 export type DuplicateGroup = {
@@ -77,7 +68,6 @@ export async function getEligibilitySummary(
     const scoped = createDemoData().filter(r => r.department === department && r.semester === semester)
     return {
       eligible:      scoped.filter(r => r.status === 'Eligible').length,
-      medicalReview: scoped.filter(r => r.status === 'Medical Review').length,
       notEligible:   scoped.filter(r => r.status === 'Not Eligible').length,
       total:         scoped.length,
     }
@@ -90,31 +80,6 @@ export async function getEligibilitySummary(
       ...(academicYear ? { academic_year: academicYear.replace(/\u2013/g, '-') } : {}),
     },
   })
-}
-
-/**
- * GET /eligibility/:studentId/documents
- */
-export async function getStudentDocuments(studentId: number): Promise<DocumentRecord[]> {
-  if (USE_MOCKS) return []
-  return apiFetch<DocumentRecord[]>('/eligibility/' + studentId + '/documents')
-}
-
-/**
- * PATCH /eligibility/:studentId/:subjectId/status
- */
-export async function changeEligibilityStatus(
-  studentId: number,
-  subjectId: number,
-  newStatus: string,
-  reason: string,
-  changedBy: string,
-): Promise<{ success: boolean; newStatus: string; oldStatus: string }> {
-  if (USE_MOCKS) return { success: true, newStatus, oldStatus: newStatus }
-  return apiFetch<{ success: boolean; newStatus: string; oldStatus: string }>(
-    '/eligibility/' + studentId + '/' + subjectId + '/status',
-    { method: 'PATCH', body: { newStatus, reason, changedBy } },
-  )
 }
 
 /**
