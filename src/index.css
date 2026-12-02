@@ -760,3 +760,33 @@
   display: flex;
   flex-direction: column;
 }
+/* ------------------------------------------------------------------
+   Dark theme - applied via <html data-theme="dark"> from Settings.
+   Only overrides the existing design tokens; nothing else is touched.
+   ------------------------------------------------------------------ */
+[data-theme="dark"] {
+  --bg:           #232527;
+  --ivory:        #232527;
+  --surface:      #2b2d30;
+  --sand:         #35383c;
+  --border:       #43474c;
+  --charcoal:     #17181a;
+
+  --text:         #ece7e0;
+  --muted:        #b0a89f;
+
+  --accent:       #e9856d;
+  --accent-hover: #f09a84;
+  --coral:        #e9856d;
+
+  --status-success-bg:   #2b4a3a;
+  --status-success-text: #9fd8bd;
+  --status-warning-bg:   #4d3f1e;
+  --status-warning-text: #ecc978;
+  --status-danger-bg:    #4f2a26;
+  --status-danger-text:  #f0a89d;
+  --status-info-bg:      #2c3e52;
+  --status-info-text:    #a9c5e8;
+  --status-neutral-bg:   #3a3d41;
+  --status-neutral-text: #c4beb6;
+}

@@ -22,6 +22,7 @@ import {
   type TimelineEvent,
   type AnalyticsSummary,
 } from '../../services/dashboardService'
+import { getSession } from '../../services/auth'
 import './dashboard.css'
 
 
@@ -272,7 +273,7 @@ export function DashboardPage() {
     <div className="page-wrapper">
 
       <PageHeader
-        title="Welcome back, Sunil"
+        title={`Welcome back, ${getSession()?.user?.name?.split(' ')[0] ?? 'User'}`}
         subtitle="Your dashboard at a glance. Stay updated with important events and announcements."
         right={<AcademicYearSelect value={academicYear} onChange={setAcademicYear} />}
       />
@@ -281,9 +282,9 @@ export function DashboardPage() {
       {analytics && (
         <div className="stats-row" style={{ gridTemplateColumns: 'repeat(4, minmax(0,1fr))' }}>
           <StatCard label="Total Students" value={analytics.totalStudents} />
-          <StatCard label="Eligible" value={`${analytics.eligible}%`} sub="of enrolled students" />
-          <StatCard label="Medical Review" value={`${analytics.medicalPending}%`} sub="pending clearance" />
-          <StatCard label="Not Eligible" value={`${analytics.notEligible}%`} sub="attendance / internal" />
+          <StatCard label="Eligible" value={analytics.eligible} sub={analytics.eligiblePct + '%'} />
+          <StatCard label="Year-Back" value={analytics.yearBack} sub={analytics.yearBackPct + '%'} />
+          <StatCard label="Not Eligible" value={analytics.notEligible} sub={analytics.notEligiblePct + '%'} />
         </div>
       )}
 

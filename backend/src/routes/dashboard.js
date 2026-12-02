@@ -113,21 +113,128 @@ router.patch('/announcements/:id', async (req, res, next) => {
 router.get('/analytics', async (_req, res, next) => {
   try {
     const { rows } = await query(
-      `SELECT
-         COUNT(*) FILTER (WHERE ct_status='Approved' AND hod_status='Approved') AS eligible_count,
-         COUNT(*) FILTER (WHERE ct_status='Pending'  OR  hod_status='Pending')  AS medical_count,
-         COUNT(*) FILTER (WHERE ct_status='Rejected' OR  hod_status='Rejected') AS not_eligible_count,
-         COUNT(*) AS total
-       FROM eligibility_list`,
+      `SELECT announcement_id AS id,
+              title,
+              body,
+              TO_CHAR(deadline, 'YYYY-MM-DD') AS deadline
+       FROM announcement
+       WHERE is_active = TRUE
+       ORDER BY deadline ASC NULLS LAST`
     )
-    const r = rows[0]
-    const total = Number(r.total) || 1 // avoid div-by-zero
+
+    res.json(rows)
+  } catch (err) {
+    next(err)
+  }
+})
+
+// Update an event/announcement
+router.patch('/announcements/:id', async (req, res, next) => {
+  try {
+    const id = Number.parseInt(req.params.id, 10)
+    const { title, body, deadline } = req.body || {}
+
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ message: 'Invalid event ID' })
+    }
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ message: 'Title is required' })
+    }
+
+    if (deadline && !/^\\d{4}-\\d{2}-\\d{2}$/.test(deadline)) {
+      return res.status(400).json({ message: 'Invalid deadline' })
+    }
+
+    const { rows } = await query(
+      `UPDATE announcement
+       SET title = $1,
+           body = $2,
+           deadline = $3
+       WHERE announcement_id = $4
+         AND is_active = TRUE
+       RETURNING announcement_id AS id, title, body,
+                 TO_CHAR(deadline, 'YYYY-MM-DD') AS deadline`,
+      [String(title).trim(), body || '', deadline || null, id]
+    )
+
+    if (!rows.length) {
+      return res.status(404).json({ message: 'Event not found' })
+    }
+
+    res.json(rows[0])
+  } catch (err) {
+    next(err)
+  }
+})
+
+
+router.get('/analytics', async (_req, res, next) => {
+  try {
     const totalStudents = (await query('SELECT COUNT(DISTINCT student_id)::int AS c FROM student')).rows[0].c
+
+    // Prefer HOD-approved new-workflow submissions when any exist
+    const newWorkflow = await query(
+      `SELECT
+         COUNT(DISTINCT student_id) FILTER (WHERE final_category='Eligible')     AS eligible_count,
+         COUNT(DISTINCT student_id) FILTER (WHERE final_category='Not Eligible') AS not_eligible_count,
+         COUNT(DISTINCT student_id) FILTER (WHERE final_category='Year-Back')    AS year_back_count,
+         COUNT(DISTINCT student_id)                                               AS total_approved
+       FROM eligibility_submissions
+       WHERE approval_status='Approved'`
+    )
+    const nw = newWorkflow.rows[0]
+    const newTotal = Number(nw.total_approved) || 0
+
+    let eligibleCount, notEligibleCount, yearBackCount
+
+    if (newTotal > 0) {
+      // New workflow has approved records — use them
+      eligibleCount    = Number(nw.eligible_count)    || 0
+      notEligibleCount = Number(nw.not_eligible_count) || 0
+      yearBackCount    = Number(nw.year_back_count)   || 0
+    } else {
+      // Fall back to legacy eligibility_list table
+      const legacy = await query(
+        `SELECT
+           COUNT(DISTINCT student_id) FILTER (WHERE ct_status='Approved' AND hod_status='Approved' AND COALESCE(is_year_back,false)=false) AS eligible_count,
+           COUNT(DISTINCT student_id) FILTER (WHERE (ct_status='Rejected' OR hod_status='Rejected') AND COALESCE(is_year_back,false)=false) AS not_eligible_count,
+           COUNT(DISTINCT student_id) FILTER (WHERE COALESCE(is_year_back,false)=true)                                                       AS year_back_count
+         FROM eligibility_list`
+      )
+      const lg = legacy.rows[0]
+      eligibleCount    = Number(lg.eligible_count)    || 0
+      notEligibleCount = Number(lg.not_eligible_count) || 0
+      yearBackCount    = Number(lg.year_back_count)   || 0
+
+      // If legacy table has no status data at all, derive from student_academic_performance
+      if (eligibleCount === 0 && notEligibleCount === 0 && yearBackCount === 0) {
+        const derived = await query(
+          `SELECT
+             COUNT(DISTINCT sap.student_id) FILTER (WHERE sap.attendance_percentage >= 75) AS eligible_count,
+             COUNT(DISTINCT sap.student_id) FILTER (WHERE sap.attendance_percentage < 75)  AS not_eligible_count
+           FROM student_academic_performance sap`
+        )
+        const dv = derived.rows[0]
+        eligibleCount    = Number(dv.eligible_count)    || 0
+        notEligibleCount = Number(dv.not_eligible_count) || 0
+        yearBackCount    = 0
+      }
+    }
+
+    const denom        = totalStudents || 1
+    const eligiblePct    = Math.round((eligibleCount    / denom) * 1000) / 10
+    const notEligiblePct = Math.round((notEligibleCount / denom) * 1000) / 10
+    const yearBackPct    = Math.round((yearBackCount    / denom) * 1000) / 10
+
     res.json({
       eligible: Math.round((Number(r.eligible_count) / total) * 1000) / 10,
       medicalPending: Math.round((Number(r.medical_count) / total) * 1000) / 10,
       notEligible: Math.round((Number(r.not_eligible_count) / total) * 1000) / 10,
       totalStudents,
+      eligiblePct,
+      notEligiblePct,
+      yearBackPct,
     })
   } catch (err) { next(err) }
 })

@@ -324,6 +324,21 @@ export function HallTicketView() {
       return n
     })
 
+  /* Re-fetch students + stats after a successful generation */
+  const refreshData = async () => {
+    try {
+      const [students, s] = await Promise.all([
+        getHallTicketStudents(filters),
+        getHallTicketStats(filters),
+      ])
+      setBaseStudents(students)
+      setStats(s)
+      setStatusOvr({})
+    } catch {
+      /* keep whatever is on screen */
+    }
+  }
+
   /* Generate selected */
   const generateSelected = async () => {
     const eligible = selectedStudents.filter(s => s.status === 'Ready')
@@ -332,42 +347,51 @@ export function HallTicketView() {
       setConfirm(null)
       return
     }
-    try {
-      await generateHallTickets(eligible.map(s => s.id))
-    } catch { /* optimistic update still applied */ }
-    setStatusOvr(cur => {
-      const n = { ...cur }
-      eligible.forEach(s => { n[s.id] = 'Generated' })
-      return n
-    })
-    setStats(cur => ({ ...cur, generated: cur.generated + eligible.length }))
     setConfirm(null)
-    showToast(`${eligible.length} hall ticket${eligible.length === 1 ? '' : 's'} generated.`)
+    try {
+      const { generated } = await generateHallTickets(eligible.map(s => s.id))
+      await refreshData()
+      showToast(
+        generated > 0
+          ? `${generated} hall ticket${generated === 1 ? '' : 's'} generated.`
+          : 'Selected hall tickets were already issued.',
+      )
+    } catch (err) {
+      showToast(`Generation failed: ${err instanceof Error ? err.message : 'network error'}`)
+    }
   }
 
   /* Bulk generate */
   const generateBulk = async () => {
     setConfirm(null)
-    setBulkProgress(0)
     const eligible = students.filter(s => s.status !== 'Pending Verification')
-    let v = 0
-    const id = window.setInterval(() => {
-      v += 20
-      setBulkProgress(v)
-      if (v >= 100) {
-        window.clearInterval(id)
-        setStatusOvr(cur => {
-          const n = { ...cur }
-          eligible.forEach(s => { n[s.id] = 'Generated' })
-          return n
-        })
-        setStats(cur => ({ ...cur, generated: eligible.length }))
-        setBulkProgress(null)
-        showToast('Bulk generation complete.')
-        // fire-and-forget backend call
-        generateHallTickets(eligible.map(s => s.id)).catch(() => {})
+    if (!eligible.length) {
+      showToast('No verified students to generate for.')
+      return
+    }
+    const ids = eligible.map(s => s.id)
+    const chunks: string[][] = []
+    for (let i = 0; i < ids.length; i += 25) chunks.push(ids.slice(i, i + 25))
+
+    setBulkProgress(0)
+    let totalGenerated = 0
+    try {
+      for (let i = 0; i < chunks.length; i++) {
+        const { generated } = await generateHallTickets(chunks[i])
+        totalGenerated += generated
+        setBulkProgress(Math.round(((i + 1) / chunks.length) * 100))
       }
-    }, 180)
+      await refreshData()
+      setBulkProgress(null)
+      showToast(
+        totalGenerated > 0
+          ? `Bulk generation complete — ${totalGenerated} hall ticket${totalGenerated === 1 ? '' : 's'} issued.`
+          : 'All verified students already have issued hall tickets.',
+      )
+    } catch (err) {
+      setBulkProgress(null)
+      showToast(`Bulk generation failed: ${err instanceof Error ? err.message : 'network error'}`)
+    }
   }
 
   /* PDF export */

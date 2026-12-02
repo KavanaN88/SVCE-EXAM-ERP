@@ -276,6 +276,54 @@ CREATE TABLE IF NOT EXISTS eligibility_status_log (
     changed_by VARCHAR(100),
     changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS user_settings (
+    user_key TEXT NOT NULL,
+    setting_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_key, setting_key)
+);
+
+CREATE TABLE IF NOT EXISTS eligibility_submissions (
+    submission_id SERIAL PRIMARY KEY,
+    student_id INTEGER REFERENCES student(student_id),
+    department_id INTEGER REFERENCES department(dept_id),
+    semester INTEGER,
+    section VARCHAR(5),
+    academic_year VARCHAR(20),
+    submitted_by INTEGER,
+    submitted_by_role VARCHAR(30),
+    proposed_category VARCHAR(30) CHECK (proposed_category IN ('Eligible','Not Eligible','Year-Back')),
+    final_category VARCHAR(30),
+    approval_status VARCHAR(30) DEFAULT 'Draft' CHECK (approval_status IN ('Draft','Pending','Approved','Rejected','Returned')),
+    is_year_back BOOLEAN DEFAULT false,
+    hod_remarks TEXT,
+    submitted_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS eligibility_submission_subjects (
+    id SERIAL PRIMARY KEY,
+    submission_id INTEGER REFERENCES eligibility_submissions(submission_id) ON DELETE CASCADE,
+    subject_id INTEGER REFERENCES subject(subject_id),
+    ia_marks NUMERIC(5,2),
+    assignment_marks NUMERIC(5,2),
+    attendance_percentage NUMERIC(5,2),
+    subject_no_due_status BOOLEAN DEFAULT true,
+    remarks TEXT
+);
+
+CREATE TABLE IF NOT EXISTS eligibility_approval_logs (
+    id SERIAL PRIMARY KEY,
+    submission_id INTEGER REFERENCES eligibility_submissions(submission_id),
+    hod_id INTEGER,
+    action VARCHAR(30) CHECK (action IN ('Approved','Rejected','Returned')),
+    remarks TEXT,
+    action_timestamp TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE eligibility_list ADD COLUMN IF NOT EXISTS is_year_back BOOLEAN DEFAULT false;
 `
 
 async function initSchema() {

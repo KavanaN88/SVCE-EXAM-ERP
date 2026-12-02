@@ -30,11 +30,19 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   const qs  = params ? buildQS(params) : ''
   const url = `${API_BASE}${path}${qs}`
 
+  // Attach the session token when present (backend /auth sessions).
+  let auth: Record<string, string> = {}
+  try {
+    const token = JSON.parse(localStorage.getItem('svce_session') ?? 'null')?.token
+    if (token) auth = { Authorization: `Bearer ${token}` }
+  } catch { /* malformed stored session — proceed without header */ }
+
   const response = await fetch(url, {
     method,
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...auth,
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })

@@ -1,6 +1,6 @@
 # SVCE Exam Module ERP
 
-**Sri Venkateshwara College of Engineering — Examination Management System**
+**Sri Venkateshwara College of Engineering, Bengaluru — Examination Management System**
 
 A full-stack web application for managing student examination eligibility, fees, hall ticket generation, and dashboard analytics — built with React, Node.js, Express, and PostgreSQL.
 
@@ -10,7 +10,7 @@ A full-stack web application for managing student examination eligibility, fees,
 
 1. [Tech Stack](#tech-stack)
 2. [Project Structure](#project-structure)
-3. [Database Schema — 15 Tables](#database-schema--15-tables)
+3. [Database Schema — 17 Tables](#database-schema--17-tables)
 4. [Prerequisites](#prerequisites)
 5. [How to Run](#how-to-run)
 6. [Environment Variables](#environment-variables)
@@ -45,95 +45,107 @@ A full-stack web application for managing student examination eligibility, fees,
 ## Project Structure
 
 ```
-EXAM-MODULE-main/
+SVCE-EXAM-ERP/
 │
 ├── README.md                          ← this file
+├── .env                               ← frontend env (VITE_API_BASE_URL)
+├── .env.example
+├── .gitignore
+├── index.html
+├── package.json
+├── vite.config.ts
+├── tsconfig.json
 │
-├── EXAM-MODULE-main/                  ← main project root
-│   ├── .env                           ← frontend env (VITE_API_BASE_URL)
+├── backend/                           ← Node.js + Express API server
+│   ├── .env                           ← database credentials
 │   ├── .env.example
-│   ├── .gitignore
-│   ├── API_CONTRACTS.md               ← endpoint contracts reference
-│   ├── index.html
 │   ├── package.json
-│   ├── vite.config.ts
-│   ├── tsconfig.json
-│   │
-│   ├── backend/                       ← Node.js + Express API server
-│   │   ├── .env                       ← database credentials
-│   │   ├── .env.example
-│   │   ├── package.json
-│   │   ├── scripts/
-│   │   │   ├── create-db.js           ← creates the PostgreSQL database
-│   │   │   └── test-connection.js     ← tests DB connectivity
-│   │   └── src/
-│   │       ├── index.js               ← server entry point
-│   │       ├── swagger.js             ← OpenAPI spec (Swagger UI)
-│   │       ├── db/
-│   │       │   ├── pool.js            ← PostgreSQL connection pool
-│   │       │   ├── schema.js          ← 15 CREATE TABLE statements
-│   │       │   └── seed.js            ← demo data seeder
-│   │       ├── middleware/
-│   │       │   └── errorHandler.js
-│   │       └── routes/
-│   │           ├── auth.js
-│   │           ├── dashboard.js
-│   │           ├── fees.js
-│   │           ├── eligibility.js
-│   │           ├── hallticket.js
-│   │           └── meta.js
-│   │
-│   ├── public/
-│   │   ├── college-logo.svg
-│   │   ├── favicon.png
-│   │   └── assets/
-│   │
-│   ├── Database/
-│   │   └── exam_module_schema.sql     ← original SQL schema (reference copy)
-│   │
+│   ├── scripts/
+│   │   ├── create-db.js               ← creates the PostgreSQL database
+│   │   └── test-connection.js         ← tests DB connectivity
 │   └── src/
-│       ├── main.tsx
-│       ├── App.tsx
-│       ├── index.css
-│       ├── fonts.css
-│       ├── assets/
-│       │   └── svce-logo.jpg
-│       ├── components/
-│       │   └── ui/
-│       │       └── index.tsx          ← shared design system components
-│       ├── modules/
-│       │   ├── dashboard/
-│       │   │   ├── DashboardPage.tsx
-│       │   │   └── dashboard.css
-│       │   ├── fees/
-│       │   │   ├── FeesModule.tsx
-│       │   │   ├── FeesPage.tsx
-│       │   │   ├── components.tsx
-│       │   │   ├── Overlays.tsx
-│       │   │   ├── Summary.tsx
-│       │   │   ├── model.ts
-│       │   │   └── records.json
-│       │   ├── eligibility/
-│       │   │   ├── EligibilityView.tsx
-│       │   │   ├── EligibilityPage.tsx
-│       │   │   ├── types.ts
-│       │   │   └── mockData.ts
-│       │   └── hallticket/
-│       │       ├── HallTicketView.tsx
-│       │       ├── HallTicketPage.tsx
-│       │       ├── types.ts
-│       │       └── mockData.ts
-│       └── services/
-│           ├── api.ts                 ← base fetch wrapper
-│           ├── dashboardService.ts
-│           ├── feesService.ts
-│           ├── eligibilityService.ts
-│           └── hallTicketService.ts
+│       ├── index.js                   ← server entry point
+│       ├── swagger.js                 ← OpenAPI spec (Swagger UI)
+│       ├── db/
+│       │   ├── pool.js                ← PostgreSQL connection pool
+│       │   ├── schema.js              ← 17 CREATE TABLE statements
+│       │   └── seed.js                ← demo data seeder
+│       ├── middleware/
+│       │   └── errorHandler.js
+│       └── routes/
+│           ├── auth.js                ← login, logout, me, profile
+│           ├── admin.js               ← reports (eligibility by dept)
+│           ├── dashboard.js
+│           ├── fees.js
+│           ├── eligibility.js         ← records, summary, import
+│           ├── hallticket.js          ← students, generate, stats
+│           ├── settings.js            ← user settings (new)
+│           └── meta.js
+│
+├── public/
+│   ├── college-logo.svg
+│   ├── favicon.png
+│   └── assets/
+│
+├── Database/
+│   └── exam_module_schema.sql         ← original SQL schema (reference copy)
+│
+└── src/
+    ├── main.tsx
+    ├── App.tsx
+    ├── index.css                      ← includes dark-theme token overrides
+    ├── fonts.css
+    ├── assets/
+    │   └── svce-logo.jpg
+    ├── components/
+    │   └── ui/
+    │       └── index.tsx              ← shared design system components
+    ├── modules/
+    │   ├── auth/
+    │   │   ├── LoginPage.tsx          ← login form (new)
+    │   │   └── login.css
+    │   ├── dashboard/
+    │   │   ├── DashboardPage.tsx
+    │   │   └── dashboard.css
+    │   ├── fees/
+    │   │   ├── FeesModule.tsx
+    │   │   ├── FeesPage.tsx
+    │   │   ├── components.tsx
+    │   │   ├── Overlays.tsx
+    │   │   ├── Summary.tsx
+    │   │   ├── model.ts
+    │   │   └── records.json
+    │   ├── eligibility/
+    │   │   ├── EligibilityView.tsx
+    │   │   ├── EligibilityPage.tsx
+    │   │   ├── types.ts
+    │   │   └── mockData.ts
+    │   ├── hallticket/
+    │   │   ├── HallTicketView.tsx
+    │   │   ├── HallTicketPage.tsx
+    │   │   ├── types.ts
+    │   │   └── mockData.ts
+    │   ├── profile/
+    │   │   └── ProfilePage.tsx        ← view/edit profile (new)
+    │   ├── settings/
+    │   │   └── SettingsPage.tsx       ← app settings (new)
+    │   ├── reports/
+    │   │   └── ReportsPage.tsx        ← per-dept eligibility report (new)
+    │   └── help/
+    │       └── HelpPage.tsx           ← exam workflow + contacts (new)
+    └── services/
+        ├── api.ts                     ← base fetch wrapper (adds Bearer token)
+        ├── auth.ts                    ← session helpers + login/logout (new)
+        ├── userService.ts             ← profile API calls (new)
+        ├── dashboardService.ts
+        ├── feesService.ts
+        ├── eligibilityService.ts
+        └── hallTicketService.ts
 ```
 
 ---
 
-## Database Schema — 15 Tables
+## Database Schema — 17 Tables
 
 | # | Table | Description |
 |---|---|---|
@@ -152,6 +164,8 @@ EXAM-MODULE-main/
 | 13 | `total_eligible_list` | Final eligible students linked to an exam |
 | 14 | `hall_ticket` | Issued hall tickets |
 | 15 | `hall_ticket_subject` | Subjects listed on each hall ticket |
+| 16 | `notification` | In-app notifications per user |
+| 17 | `user_settings` | Per-user app settings (theme, academic year, notifications) |
 
 ### Key Relationships
 
@@ -165,6 +179,7 @@ student ──< fee >── subject
 student ──< eligibility_list >── subject
 eligibility_list ──< total_eligible_list >── exam
 total_eligible_list ──< hall_ticket ──< hall_ticket_subject
+admin/faculty/hod ──< user_settings (user_key = role:id)
 ```
 
 ---
@@ -185,7 +200,7 @@ You need **two terminals open at the same time.**
 
 ### Step 1 — Configure the backend database
 
-Open `EXAM-MODULE-main/backend/.env` and set your PostgreSQL password:
+Open `backend/.env` and set your PostgreSQL password:
 
 ```env
 DB_HOST=localhost
@@ -203,7 +218,7 @@ CORS_ORIGINS=http://localhost:5173
 ### Step 2 — Install backend dependencies (first time only)
 
 ```powershell
-cd EXAM-MODULE-main\backend
+cd backend
 npm install
 ```
 
@@ -225,7 +240,7 @@ Expected output:
 ### Step 4 — Terminal 1: Start the backend
 
 ```powershell
-cd EXAM-MODULE-main\backend
+cd backend
 npm run dev
 ```
 
@@ -240,7 +255,7 @@ Expected output:
 ```
 
 The server automatically:
-- Creates all 15 tables (safe to restart — uses `IF NOT EXISTS`)
+- Creates all 17 tables (safe to restart — uses `IF NOT EXISTS`)
 - Seeds demo data on first run (150 students, fees, eligibility records)
 
 ---
@@ -248,7 +263,6 @@ The server automatically:
 ### Step 5 — Install frontend dependencies (first time only)
 
 ```powershell
-cd EXAM-MODULE-main
 npm install
 ```
 
@@ -257,7 +271,6 @@ npm install
 ### Step 6 — Terminal 2: Start the frontend
 
 ```powershell
-cd EXAM-MODULE-main
 npm run dev
 ```
 
@@ -273,26 +286,40 @@ Expected output:
 
 | URL | Description |
 |---|---|
-| http://localhost:5173 | Main website (frontend) |
+| http://localhost:5173 | Main application (redirects to login) |
 | http://localhost:8080/api/docs | Swagger UI — test every API endpoint |
 | http://localhost:8080/health | Backend health check |
 
-> **If the website still shows mock data after starting both servers:**
-> Stop the frontend (`Ctrl+C`), restart it (`npm run dev`), then do a hard refresh in the browser: `Ctrl + Shift + R`
+> **If the website shows mock data after starting both servers:**
+> Stop the frontend (`Ctrl+C`), restart it (`npm run dev`), then do a hard refresh: `Ctrl + Shift + R`
+
+---
+
+## Login
+
+The app requires authentication. Navigate to `http://localhost:5173/login` and sign in with one of the demo accounts below. Any password is accepted in development.
+
+| Username | Role |
+|---|---|
+| `principal@svce.edu` | Principal |
+| `examcell@svce.edu` | Exam Cell Officer |
+| `hod.cse@svce.edu` | HOD of CSE |
+
+> **Note:** Sessions are stored in memory on the backend. Restarting the backend server invalidates all active sessions — you will be redirected to the login page automatically.
 
 ---
 
 ## Environment Variables
 
-### Frontend — `EXAM-MODULE-main/.env`
+### Frontend — `.env`
 
 ```env
 VITE_API_BASE_URL=http://localhost:8080/api/v1
 ```
 
-When this is set, all service functions automatically switch from mock data to live PostgreSQL calls. When empty, mock data is used.
+When this is set, all service functions switch from mock data to live PostgreSQL calls. When empty, mock data is used (no backend needed).
 
-### Backend — `EXAM-MODULE-main/backend/.env`
+### Backend — `backend/.env`
 
 ```env
 DB_HOST=localhost          # PostgreSQL host
@@ -310,42 +337,69 @@ CORS_ORIGINS=http://localhost:5173  # Allowed frontend origins
 
 Base URL: `http://localhost:8080/api/v1`
 
+Endpoints marked 🔒 require an `Authorization: Bearer <token>` header obtained from `/auth/login`.
+
 ### Auth
 
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/auth/login` | Login with email/code → `{ token, user }` |
-| POST | `/auth/logout` | Invalidate session token |
-| GET | `/auth/me` | Get current user profile |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| POST | `/auth/login` | — | Login → `{ token, user }` |
+| POST | `/auth/logout` | 🔒 | Invalidate session token |
+| GET | `/auth/me` | 🔒 | Get current user (id, name, role, email, department) |
+| GET | `/auth/profile` | 🔒 | Get editable profile fields |
+| PUT | `/auth/profile` | 🔒 | Update name and/or email |
 
-**Demo login accounts (any password works):**
-- `examcell@svce.edu` — Exam Cell Officer
-- `principal@svce.edu` — Principal
-- `hod.cse@svce.edu` — HOD of CSE
+**POST /auth/login body:**
+```json
+{ "username": "principal@svce.edu", "password": "any" }
+```
+
+---
+
+### Settings
+
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/settings` | 🔒 | Get user settings (academic year, theme, notifications) |
+| PUT | `/settings` | 🔒 | Update settings — persisted to `user_settings` table |
+
+**PUT /settings body (all fields optional):**
+```json
+{
+  "academic_year": "2024-25",
+  "theme": "light",
+  "notifications_enabled": true
+}
+```
+
+Valid `theme` values: `light` · `dark`
+Valid `academic_year` values: `2023-24` · `2024-25` · `2025-26`
 
 ---
 
 ### Dashboard
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/dashboard/timeline` | Upcoming exam timeline events |
-| GET | `/dashboard/announcements` | Active notices and announcements |
-| GET | `/dashboard/analytics` | Eligibility percentages (from live DB) |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/dashboard/timeline` | — | Upcoming exam timeline events |
+| PATCH | `/dashboard/timeline/:id` | 🔒 | Update a timeline event |
+| GET | `/dashboard/announcements` | — | Active notices |
+| GET | `/dashboard/announcements/all` | — | All notices including past |
+| PATCH | `/dashboard/announcements/:id` | 🔒 | Update an announcement |
+| GET | `/dashboard/analytics` | — | Eligibility percentages (live from DB) |
+| GET | `/dashboard/analytics/details` | — | Student list for a given eligibility category |
+| GET | `/dashboard/notifications` | 🔒 | Unread notifications for the logged-in user |
+| PATCH | `/dashboard/notifications/:id/read` | 🔒 | Mark a notification as read |
 
 ---
 
 ### Fees
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/fees/records` | All fee records |
-| GET | `/fees/records?sem=V` | Filter by semester |
-| GET | `/fees/records?sec=A` | Filter by section |
-| GET | `/fees/records?status=Paid` | Filter by status (Paid/Pending/Overdue) |
-| GET | `/fees/records?search=1SV24CSE001` | Search by USN or name |
-| GET | `/fees/summary` | Aggregated totals and counts |
-| POST | `/fees/notify` | Send payment reminders |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/fees/records` | — | All fee records (supports `sem`, `sec`, `status`, `search` params) |
+| GET | `/fees/summary` | — | Aggregated totals and counts |
+| POST | `/fees/notify` | 🔒 | Send payment reminders |
 
 **POST /fees/notify body:**
 ```json
@@ -360,14 +414,30 @@ Base URL: `http://localhost:8080/api/v1`
 
 ### Eligibility
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/eligibility/records` | All eligibility records |
-| GET | `/eligibility/records?department=CSE&semester=3` | Filter by dept + semester |
-| GET | `/eligibility/records?status=Eligible` | Filter by status |
-| GET | `/eligibility/records?search=1SV24CSE006` | Search by USN or name |
-| GET | `/eligibility/summary?department=CSE&semester=3` | Counts: eligible/medical/not-eligible |
-| POST | `/eligibility/import` | Upload Excel or CSV file |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/eligibility/records` | — | All eligibility records (supports `department`, `semester`, `status`, `search` params) |
+| GET | `/eligibility/summary` | — | Counts: eligible / medical review / not eligible / total |
+| POST | `/eligibility/import` | 🔒 | Upload Excel or CSV file — validates, deduplicates, inserts |
+
+**GET /eligibility/summary params:**
+- `department` — e.g. `CSE`
+- `semester` — e.g. `3`
+- `academic_year` — e.g. `2024-25` (en-dash format also accepted)
+
+**POST /eligibility/import** — `multipart/form-data` with field `file` (`.csv`, `.xls`, `.xlsx`).
+
+Expected CSV columns: `USN`, `Student Name`, `Department`, `Semester`, `Subject Code`, `Subject Name`, `Attendance`, `Internal`, `CCA`
+
+**Import response:**
+```json
+{
+  "imported": 2,
+  "duplicates": 1,
+  "errors": [{ "row": 4, "message": "Unknown department code: XXX" }],
+  "importedUsns": ["1SV24CSE901", "1SV24CSE902"]
+}
+```
 
 **Status values:** `Eligible` | `Medical Review` | `Not Eligible`
 
@@ -375,16 +445,40 @@ Base URL: `http://localhost:8080/api/v1`
 
 ### Hall Ticket
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/hallticket/students?department=CSE&semester=III&year=2024-25` | Eligible students |
-| POST | `/hallticket/generate` | Mark selected students as Generated |
-| GET | `/hallticket/stats?department=CSE` | Total/eligible/pending/generated counts |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/hallticket/students` | — | Eligible students (params: `department`, `semester`, `year`, `programme`) |
+| POST | `/hallticket/generate` | 🔒 | Generate hall tickets for selected students (transactional) |
+| GET | `/hallticket/stats` | — | Total / eligible / pending / generated counts |
 
 **POST /hallticket/generate body:**
 ```json
+{ "studentIds": ["2024-25-III-CSE-B.E.-1", "2024-25-III-CSE-B.E.-2"] }
+```
+
+**Response:**
+```json
+{ "generated": 2, "skipped": 0 }
+```
+`skipped` = students who already had an issued hall ticket.
+
+---
+
+### Admin / Reports
+
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/admin/reports/eligibility` | — | Per-department eligibility aggregates across all semesters/years |
+
+**Response row shape:**
+```json
 {
-  "studentIds": ["2024-25-III-CSE-B.E.-1", "2024-25-III-CSE-B.E.-2"]
+  "dept_code": "CSE",
+  "dept_name": "Computer Science and Engineering",
+  "eligible": 56,
+  "medical_review": 37,
+  "not_eligible": 29,
+  "total": 122
 }
 ```
 
@@ -392,60 +486,65 @@ Base URL: `http://localhost:8080/api/v1`
 
 ## Database Inspection Endpoints
 
-These endpoints let you inspect the actual database structure and data.
+These endpoints let you inspect the actual database without a SQL client.
 
 | Method | Endpoint | What it returns |
 |---|---|---|
-| GET | `/meta/tables` | Names of all 15 tables |
-| GET | `/meta/tables/all/columns` | Columns of every table (all at once) |
+| GET | `/meta/tables` | Names of all tables |
+| GET | `/meta/tables/all/columns` | Columns of every table |
 | GET | `/meta/tables/student/columns` | Columns of the `student` table |
-| GET | `/meta/tables/fee/columns` | Columns of the `fee` table |
 | GET | `/meta/keys` | All primary keys and foreign keys |
-| GET | `/meta/tables/student/data` | Rows from `student` table (default 500) |
-| GET | `/meta/tables/fee/data?limit=20&offset=0` | Paginated rows from `fee` table |
+| GET | `/meta/tables/student/data` | Rows from `student` (default 500) |
+| GET | `/meta/tables/fee/data?limit=20&offset=0` | Paginated rows from `fee` |
 | GET | `/meta/tables/eligibility_list/data` | Rows from `eligibility_list` |
+| GET | `/meta/tables/user_settings/data` | Rows from `user_settings` |
 
-**All 15 valid table names for `:name`:**
-`admin` · `department` · `hod` · `faculty` · `class_teacher` · `student` · `subject` · `faculty_subject_assignment` · `student_academic_performance` · `fee` · `eligibility_list` · `exam` · `total_eligible_list` · `hall_ticket` · `hall_ticket_subject`
+**Valid table names for `:name`:**
+`admin` · `department` · `hod` · `faculty` · `class_teacher` · `student` · `subject` · `faculty_subject_assignment` · `student_academic_performance` · `fee` · `eligibility_list` · `exam` · `total_eligible_list` · `hall_ticket` · `hall_ticket_subject` · `notification` · `user_settings`
 
 ---
 
 ## Testing the Backend
 
-### Option 1 — Swagger UI (best — interactive browser UI)
+### Option 1 — Swagger UI (recommended)
 
 1. Start the backend
 2. Open **http://localhost:8080/api/docs**
 3. Click any endpoint → **Try it out** → fill parameters → **Execute**
-4. See the real PostgreSQL response instantly
 
-### Option 2 — Browser address bar (GET requests)
-
-Paste directly into Chrome/Edge:
+### Option 2 — Browser address bar (GET requests only)
 
 ```
 http://localhost:8080/health
 http://localhost:8080/api/v1/meta/tables
-http://localhost:8080/api/v1/meta/keys
-http://localhost:8080/api/v1/meta/tables/student/data
-http://localhost:8080/api/v1/meta/tables/all/columns
 http://localhost:8080/api/v1/eligibility/records?department=CSE&semester=3
+http://localhost:8080/api/v1/eligibility/summary?department=CSE&semester=3
 http://localhost:8080/api/v1/fees/records
 http://localhost:8080/api/v1/fees/summary
 http://localhost:8080/api/v1/dashboard/analytics
 http://localhost:8080/api/v1/hallticket/stats?department=CSE
+http://localhost:8080/api/v1/admin/reports/eligibility
 ```
 
-### Option 3 — PowerShell terminal
+### Option 3 — PowerShell
 
 ```powershell
+# Health check
 Invoke-RestMethod "http://localhost:8080/health"
-Invoke-RestMethod "http://localhost:8080/api/v1/meta/tables"
-Invoke-RestMethod "http://localhost:8080/api/v1/meta/keys"
-Invoke-RestMethod "http://localhost:8080/api/v1/meta/tables/student/data"
-Invoke-RestMethod "http://localhost:8080/api/v1/eligibility/records?department=CSE&semester=3"
-Invoke-RestMethod "http://localhost:8080/api/v1/fees/summary"
-Invoke-RestMethod "http://localhost:8080/api/v1/dashboard/analytics"
+
+# Login and store token
+$body = '{"username":"principal@svce.edu","password":"any"}' | ConvertFrom-Json
+$res  = Invoke-RestMethod -Method POST -Uri "http://localhost:8080/api/v1/auth/login" -Body ($body | ConvertTo-Json) -ContentType "application/json"
+$token = $res.token
+
+# Authenticated request
+$headers = @{ Authorization = "Bearer $token" }
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/me" -Headers $headers
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/settings" -Headers $headers
+
+# Unauthenticated requests
+Invoke-RestMethod "http://localhost:8080/api/v1/eligibility/summary?department=CSE&semester=3"
+Invoke-RestMethod "http://localhost:8080/api/v1/admin/reports/eligibility"
 ```
 
 ---
@@ -454,11 +553,16 @@ Invoke-RestMethod "http://localhost:8080/api/v1/dashboard/analytics"
 
 | URL | Module | Description |
 |---|---|---|
+| `/login` | Auth | Login page — required before accessing any other route |
 | `/` | — | Redirects to `/dashboard` |
-| `/dashboard` | Dashboard | Timeline, announcements, analytics chart |
+| `/dashboard` | Dashboard | Timeline, announcements carousel, analytics chart |
 | `/fees` | Fees | Fee records table, filters, export, notify |
-| `/data` | Eligibility | Student eligibility by dept/semester/subject |
-| `/hall-ticket` | Hall Ticket | Generate and preview hall tickets, PDF download |
+| `/data` | Eligibility | Student eligibility by dept/semester/subject, CSV/Excel import |
+| `/hall-ticket` | Hall Ticket | Generate and preview hall tickets, bulk generate, PDF download |
+| `/profile` | Profile | View and edit your name and email |
+| `/settings` | Settings | Academic year, theme (light/dark), notifications toggle |
+| `/reports` | Reports | Per-department eligibility summary across all semesters |
+| `/help` | Help | Exam workflow overview, contacts, FAQ |
 
 ---
 
@@ -469,12 +573,16 @@ Each service file in `src/services/` checks `VITE_API_BASE_URL`:
 - **Empty / not set** → returns mock/hardcoded data (no backend needed)
 - **Set to backend URL** → calls real API endpoints, shows PostgreSQL data
 
-| Service file | Mock source | Live endpoint |
+| Service file | Mock source | Live endpoint prefix |
 |---|---|---|
+| `auth.ts` | n/a (always live) | `/auth/*` |
+| `userService.ts` | n/a (always live) | `/auth/profile` |
 | `dashboardService.ts` | Hardcoded constants | `/dashboard/*` |
 | `feesService.ts` | `records.json` | `/fees/*` |
 | `eligibilityService.ts` | `mockData.ts` | `/eligibility/*` |
 | `hallTicketService.ts` | `mockData.ts` | `/hallticket/*` |
+
+All service calls automatically attach the `Authorization: Bearer <token>` header from the stored session when one exists.
 
 ---
 
@@ -489,7 +597,7 @@ Each service file in `src/services/` checks `VITE_API_BASE_URL`:
 | `npm run db:create` | Create the PostgreSQL database |
 | `npm run db:test` | Test the database connection |
 
-### Frontend (`cd EXAM-MODULE-main`)
+### Frontend (project root)
 
 | Script | Description |
 |---|---|
@@ -507,10 +615,11 @@ Each service file in `src/services/` checks `VITE_API_BASE_URL`:
 | `database "exam_module" does not exist` | DB not created yet | Run `npm run db:create` inside `backend/` |
 | `ECONNREFUSED 127.0.0.1:5432` | PostgreSQL not running | Run: `net start postgresql-x64-18` |
 | `Cannot find module 'swagger-ui-express'` | Packages not installed | Run `npm install` inside `backend/` |
+| Redirected to `/login` after backend restart | In-memory sessions cleared | Log in again — sessions do not survive a backend restart |
 | Website shows old mock data | Vite cached old env | Stop frontend → `npm run dev` → `Ctrl+Shift+R` in browser |
-| Port 8080 already in use | Another app on port 8080 | Change `PORT=8081` in `backend/.env` and update `VITE_API_BASE_URL` |
+| Port 8080 already in use | Another app on the port | Change `PORT=8081` in `backend/.env` and update `VITE_API_BASE_URL` |
 | Port 5173 already in use | Another Vite process | Close other terminal or change Vite port in `vite.config.ts` |
-| `seed` runs every restart | Tables already have data | Seed auto-skips if `department` table is not empty |
+| Seed runs every restart | Tables already have data | Seed auto-skips if the `department` table is not empty |
 
 ---
 

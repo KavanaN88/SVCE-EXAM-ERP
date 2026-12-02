@@ -42,3 +42,19 @@
 }
 
 .elig-import-preview-head strong { color: var(--text); }
+
+/* ── Utility classes for new eligibility workflow pages (FEAT-003) ───────── */
+
+.elig-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.elig-subject-table {
+  width: 100%;
+}
+
+.elig-status-badge-returned {
+  color: #d97706;
+}

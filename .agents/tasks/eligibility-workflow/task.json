@@ -1,0 +1,7 @@
+{
+  "task_id": "task-eligibility-workflow",
+  "task_description": "Redesign the SVCE Exam ERP eligibility module into a two-stage workflow: faculty data entry with draft/submit, HOD approval portal, new dashboard donut chart showing Eligible/Not Eligible/Year-Back from approved submissions, removal of all medical certificate functionality, and removal of old direct status-change actions.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004"],
+  "blocked_reason": null
+}

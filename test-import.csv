@@ -1,0 +1,5 @@
+USN,Student Name,Department,Semester,Subject Code,Subject Name,Attendance,Internal (50),CCA (50)
+1SV24CSE901,Test User One,CSE,3,CSE350X,Test Subject Alpha,88,45,40
+1SV24CSE902,Test User Two,CSE,3,CSE350X,Test Subject Alpha,80,42,38
+1SV24CSE001,Existing Student,CSE,3,CSE350X,Test Subject Alpha,90,45,45
+1SV24CSE903,Bad Dept,XXX,3,CSE350X,Bad,50,10,5
