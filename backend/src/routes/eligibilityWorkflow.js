@@ -230,8 +230,8 @@ router.post('/submissions/:id/submit', async (req, res, next) => {
       [id]
     )
     if (!rows.length) return res.status(404).json({ error: 'NOT_FOUND', message: 'Submission not found' })
-    if (rows[0].approval_status !== 'Draft') {
-      return res.status(400).json({ error: 'BAD_REQUEST', message: 'Only Draft submissions can be submitted' })
+    if (!['Draft', 'Returned'].includes(rows[0].approval_status)) {
+      return res.status(400).json({ error: 'BAD_REQUEST', message: 'Only Draft or Returned submissions can be submitted' })
     }
 
     await query(
