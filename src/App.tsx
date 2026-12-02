@@ -9,6 +9,9 @@ import { ProfilePage } from './modules/profile/ProfilePage'
 import { SettingsPage } from './modules/settings/SettingsPage'
 import { ReportsPage } from './modules/reports/ReportsPage'
 import { HelpPage } from './modules/help/HelpPage'
+import { DataEntryPage } from './modules/eligibility/DataEntryPage'
+import { SubmissionsListPage } from './modules/eligibility/SubmissionsListPage'
+import { HODApprovalPage } from './modules/eligibility/HODApprovalPage'
 
 export default function App() {
   return (
@@ -24,6 +27,9 @@ export default function App() {
         <Route path="settings" element={<SettingsPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="help" element={<HelpPage />} />
+        <Route path="eligibility/data-entry" element={<DataEntryPage />} />
+        <Route path="eligibility/submissions" element={<SubmissionsListPage />} />
+        <Route path="eligibility/hod-approval" element={<HODApprovalPage />} />
       </Route>
       {/* Catch-all */}
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

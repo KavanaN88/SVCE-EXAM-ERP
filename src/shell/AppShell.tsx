@@ -32,7 +32,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard',   path: '/dashboard',   icon: <Grid2X2 size={20} /> },
   { label: 'Fees',        path: '/fees',         icon: <IndianRupee size={20} /> },
-  { label: 'Data',        path: '/data',         icon: <BarChart3 size={20} /> },
+  { label: 'Eligibility', path: '/data',         icon: <BarChart3 size={20} /> },
   { label: 'Hall Ticket', path: '/hall-ticket',  icon: <Ticket size={20} /> },
 ]
 
@@ -287,6 +287,15 @@ export function AppShell() {
           </button>
           {moreOpen && (
             <div className="shell-more-menu">
+              <button onClick={() => { setMoreOpen(false); navigate('/eligibility/data-entry') }}>
+                Data Entry
+              </button>
+              <button onClick={() => { setMoreOpen(false); navigate('/eligibility/submissions') }}>
+                Submissions
+              </button>
+              <button onClick={() => { setMoreOpen(false); navigate('/eligibility/hod-approval') }}>
+                HOD Approval
+              </button>
               <button onClick={() => { setMoreOpen(false); navigate('/reports') }}>
                 Reports
               </button>
