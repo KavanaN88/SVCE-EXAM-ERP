@@ -112,24 +112,62 @@ router.patch('/announcements/:id', async (req, res, next) => {
 
 router.get('/analytics', async (_req, res, next) => {
   try {
-    const { rows } = await query(
+    const totalStudents = (await query('SELECT COUNT(DISTINCT student_id)::int AS c FROM student')).rows[0].c
+
+    // Prefer HOD-approved new-workflow submissions when any exist
+    const newWorkflow = await query(
       `SELECT
-         COUNT(DISTINCT student_id) FILTER (WHERE final_category='Eligible') AS eligible_count,
+         COUNT(DISTINCT student_id) FILTER (WHERE final_category='Eligible')     AS eligible_count,
          COUNT(DISTINCT student_id) FILTER (WHERE final_category='Not Eligible') AS not_eligible_count,
-         COUNT(DISTINCT student_id) FILTER (WHERE final_category='Year-Back') AS year_back_count,
-         COUNT(DISTINCT student_id) AS total_approved
+         COUNT(DISTINCT student_id) FILTER (WHERE final_category='Year-Back')    AS year_back_count,
+         COUNT(DISTINCT student_id)                                               AS total_approved
        FROM eligibility_submissions
        WHERE approval_status='Approved'`
     )
-    const r = rows[0]
-    const totalStudents = (await query('SELECT COUNT(DISTINCT student_id)::int AS c FROM student')).rows[0].c
-    const eligibleCount   = Number(r.eligible_count)   || 0
-    const notEligibleCount = Number(r.not_eligible_count) || 0
-    const yearBackCount   = Number(r.year_back_count)  || 0
-    const denom = totalStudents || 1
-    const eligiblePct    = Math.round((eligibleCount / denom)    * 1000) / 10
+    const nw = newWorkflow.rows[0]
+    const newTotal = Number(nw.total_approved) || 0
+
+    let eligibleCount, notEligibleCount, yearBackCount
+
+    if (newTotal > 0) {
+      // New workflow has approved records — use them
+      eligibleCount    = Number(nw.eligible_count)    || 0
+      notEligibleCount = Number(nw.not_eligible_count) || 0
+      yearBackCount    = Number(nw.year_back_count)   || 0
+    } else {
+      // Fall back to legacy eligibility_list table
+      const legacy = await query(
+        `SELECT
+           COUNT(DISTINCT student_id) FILTER (WHERE ct_status='Approved' AND hod_status='Approved' AND COALESCE(is_year_back,false)=false) AS eligible_count,
+           COUNT(DISTINCT student_id) FILTER (WHERE (ct_status='Rejected' OR hod_status='Rejected') AND COALESCE(is_year_back,false)=false) AS not_eligible_count,
+           COUNT(DISTINCT student_id) FILTER (WHERE COALESCE(is_year_back,false)=true)                                                       AS year_back_count
+         FROM eligibility_list`
+      )
+      const lg = legacy.rows[0]
+      eligibleCount    = Number(lg.eligible_count)    || 0
+      notEligibleCount = Number(lg.not_eligible_count) || 0
+      yearBackCount    = Number(lg.year_back_count)   || 0
+
+      // If legacy table has no status data at all, derive from student_academic_performance
+      if (eligibleCount === 0 && notEligibleCount === 0 && yearBackCount === 0) {
+        const derived = await query(
+          `SELECT
+             COUNT(DISTINCT sap.student_id) FILTER (WHERE sap.attendance_percentage >= 75) AS eligible_count,
+             COUNT(DISTINCT sap.student_id) FILTER (WHERE sap.attendance_percentage < 75)  AS not_eligible_count
+           FROM student_academic_performance sap`
+        )
+        const dv = derived.rows[0]
+        eligibleCount    = Number(dv.eligible_count)    || 0
+        notEligibleCount = Number(dv.not_eligible_count) || 0
+        yearBackCount    = 0
+      }
+    }
+
+    const denom        = totalStudents || 1
+    const eligiblePct    = Math.round((eligibleCount    / denom) * 1000) / 10
     const notEligiblePct = Math.round((notEligibleCount / denom) * 1000) / 10
-    const yearBackPct    = Math.round((yearBackCount / denom)    * 1000) / 10
+    const yearBackPct    = Math.round((yearBackCount    / denom) * 1000) / 10
+
     res.json({
       eligible:      eligibleCount,
       notEligible:   notEligibleCount,
@@ -143,98 +181,153 @@ router.get('/analytics', async (_req, res, next) => {
 })
 
 // GET /dashboard/analytics/details
-// Returns paginated student-subject records for a selected status.
+// Returns paginated student-subject records for a selected eligibility category.
+// Uses new eligibility_submissions when HOD-approved records exist, else falls
+// back to the legacy eligibility_list table.
 router.get('/analytics/details', async (req, res, next) => {
   try {
-    const type = String(req.query.type || '')
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1)
+    const type  = String(req.query.type || '')
+    const page  = Math.max(1, parseInt(req.query.page, 10) || 1)
     const limit = 10
     const offset = (page - 1) * limit
 
-    const allowedTypes = [
-      'Eligible',
-      'Not Eligible',
-      'Year-Back',
-    ]
-
+    const allowedTypes = ['Eligible', 'Not Eligible', 'Year-Back']
     if (!allowedTypes.includes(type)) {
-      return res.status(400).json({
-        message: 'Invalid eligibility type',
-      })
+      return res.status(400).json({ message: 'Invalid eligibility type' })
     }
 
-    let countResult, rows
-
-    if (type === 'Year-Back') {
-      countResult = await query(
-        `SELECT COUNT(*)::int AS total
-           FROM eligibility_submissions es
-          WHERE es.final_category='Year-Back'
-            AND es.approval_status='Approved'`
-      )
-      const total = countResult.rows[0].total;
-      ({ rows } = await query(
-        `SELECT s.usn, s.full_name AS name,
-                sub.subject_code,
-                COALESCE(ess.attendance_percentage, 0) AS attendance,
-                COALESCE(ess.ia_marks, 0) + COALESCE(ess.assignment_marks, 0) AS marks
-           FROM eligibility_submissions es
-           JOIN student s ON s.student_id = es.student_id
-           LEFT JOIN eligibility_submission_subjects ess ON ess.submission_id = es.submission_id
-           LEFT JOIN subject sub ON sub.subject_id = ess.subject_id
-          WHERE es.final_category='Year-Back'
-            AND es.approval_status='Approved'
-          ORDER BY s.usn, sub.subject_code
-          LIMIT $1 OFFSET $2`,
-        [limit, offset]
-      ))
-      return res.json({
-        records: rows.map(row => ({
-          usn: row.usn,
-          name: row.name,
-          subjectCode: row.subject_code,
-          attendance: Number(row.attendance) || 0,
-          marks: Number(row.marks) || 0,
-        })),
-        pagination: {
-          page, limit, total,
-          totalPages: Math.ceil(total / limit),
-        },
-      })
-    }
-
-    // Eligible or Not Eligible
-    countResult = await query(
-      `SELECT COUNT(DISTINCT student_id)::int AS total
-         FROM eligibility_submissions
-        WHERE final_category=$1
-          AND approval_status='Approved'`,
-      [type]
+    // Decide which source to use
+    const newWorkflowCount = await query(
+      `SELECT COUNT(*)::int AS c FROM eligibility_submissions WHERE approval_status='Approved'`
     )
-    const total = countResult.rows[0].total;
-    ({ rows } = await query(
-      `SELECT s.usn, s.full_name AS name,
-              sub.subject_code,
-              COALESCE(ess.attendance_percentage, 0) AS attendance,
-              COALESCE(ess.ia_marks, 0) + COALESCE(ess.assignment_marks, 0) AS marks
-         FROM eligibility_submissions es
-         JOIN student s ON s.student_id = es.student_id
-         LEFT JOIN eligibility_submission_subjects ess ON ess.submission_id = es.submission_id
-         LEFT JOIN subject sub ON sub.subject_id = ess.subject_id
-        WHERE es.final_category=$1
-          AND es.approval_status='Approved'
-        ORDER BY s.usn, sub.subject_code
-        LIMIT $2 OFFSET $3`,
-      [type, limit, offset]
-    ))
+    const useNewWorkflow = (newWorkflowCount.rows[0].c || 0) > 0
+
+    let total, rows
+
+    if (useNewWorkflow) {
+      // ── New workflow path ────────────────────────────────────────────────
+      if (type === 'Year-Back') {
+        const cr = await query(
+          `SELECT COUNT(*)::int AS total FROM eligibility_submissions
+            WHERE final_category='Year-Back' AND approval_status='Approved'`
+        )
+        total = cr.rows[0].total;
+        ({ rows } = await query(
+          `SELECT s.usn, s.full_name AS name,
+                  sub.subject_code,
+                  COALESCE(ess.attendance_percentage,0) AS attendance,
+                  COALESCE(ess.ia_marks,0)+COALESCE(ess.assignment_marks,0) AS marks
+             FROM eligibility_submissions es
+             JOIN student s ON s.student_id=es.student_id
+             LEFT JOIN eligibility_submission_subjects ess ON ess.submission_id=es.submission_id
+             LEFT JOIN subject sub ON sub.subject_id=ess.subject_id
+            WHERE es.final_category='Year-Back' AND es.approval_status='Approved'
+            ORDER BY s.usn, sub.subject_code
+            LIMIT $1 OFFSET $2`, [limit, offset]
+        ))
+      } else {
+        const cr = await query(
+          `SELECT COUNT(DISTINCT student_id)::int AS total FROM eligibility_submissions
+            WHERE final_category=$1 AND approval_status='Approved'`, [type]
+        )
+        total = cr.rows[0].total;
+        ({ rows } = await query(
+          `SELECT s.usn, s.full_name AS name,
+                  sub.subject_code,
+                  COALESCE(ess.attendance_percentage,0) AS attendance,
+                  COALESCE(ess.ia_marks,0)+COALESCE(ess.assignment_marks,0) AS marks
+             FROM eligibility_submissions es
+             JOIN student s ON s.student_id=es.student_id
+             LEFT JOIN eligibility_submission_subjects ess ON ess.submission_id=es.submission_id
+             LEFT JOIN subject sub ON sub.subject_id=ess.subject_id
+            WHERE es.final_category=$1 AND es.approval_status='Approved'
+            ORDER BY s.usn, sub.subject_code
+            LIMIT $2 OFFSET $3`, [type, limit, offset]
+        ))
+      }
+    } else {
+      // ── Legacy eligibility_list fallback ─────────────────────────────────
+      if (type === 'Year-Back') {
+        const cr = await query(
+          `SELECT COUNT(DISTINCT el.student_id)::int AS total
+             FROM eligibility_list el
+            WHERE el.is_year_back=true`
+        )
+        total = cr.rows[0].total;
+        ({ rows } = await query(
+          `SELECT DISTINCT ON (s.student_id, sub.subject_id)
+                  s.usn, s.full_name AS name,
+                  sub.subject_code,
+                  COALESCE(sap.attendance_pct,0) AS attendance,
+                  COALESCE(sap.ia_marks,0) AS marks
+             FROM eligibility_list el
+             JOIN student s ON s.student_id=el.student_id
+             JOIN subject sub ON sub.subject_id=el.subject_id
+             LEFT JOIN student_academic_performance sap
+               ON sap.student_id=el.student_id AND sap.subject_id=el.subject_id
+            WHERE el.is_year_back=true
+            ORDER BY s.student_id, sub.subject_id, s.usn
+            LIMIT $1 OFFSET $2`, [limit, offset]
+        ))
+      } else if (type === 'Eligible') {
+        const cr = await query(
+          `SELECT COUNT(DISTINCT student_id)::int AS total
+             FROM eligibility_list
+            WHERE ct_status='Approved' AND hod_status='Approved'
+              AND COALESCE(is_year_back,false)=false`
+        )
+        total = cr.rows[0].total;
+        ({ rows } = await query(
+          `SELECT DISTINCT ON (s.student_id, sub.subject_id)
+                  s.usn, s.full_name AS name,
+                  sub.subject_code,
+                  COALESCE(sap.attendance_pct,0) AS attendance,
+                  COALESCE(sap.ia_marks,0) AS marks
+             FROM eligibility_list el
+             JOIN student s ON s.student_id=el.student_id
+             JOIN subject sub ON sub.subject_id=el.subject_id
+             LEFT JOIN student_academic_performance sap
+               ON sap.student_id=el.student_id AND sap.subject_id=el.subject_id
+            WHERE el.ct_status='Approved' AND el.hod_status='Approved'
+              AND COALESCE(el.is_year_back,false)=false
+            ORDER BY s.student_id, sub.subject_id, s.usn
+            LIMIT $1 OFFSET $2`, [limit, offset]
+        ))
+      } else {
+        // Not Eligible
+        const cr = await query(
+          `SELECT COUNT(DISTINCT student_id)::int AS total
+             FROM eligibility_list
+            WHERE (ct_status='Rejected' OR hod_status='Rejected')
+              AND COALESCE(is_year_back,false)=false`
+        )
+        total = cr.rows[0].total;
+        ({ rows } = await query(
+          `SELECT DISTINCT ON (s.student_id, sub.subject_id)
+                  s.usn, s.full_name AS name,
+                  sub.subject_code,
+                  COALESCE(sap.attendance_pct,0) AS attendance,
+                  COALESCE(sap.ia_marks,0) AS marks
+             FROM eligibility_list el
+             JOIN student s ON s.student_id=el.student_id
+             JOIN subject sub ON sub.subject_id=el.subject_id
+             LEFT JOIN student_academic_performance sap
+               ON sap.student_id=el.student_id AND sap.subject_id=el.subject_id
+            WHERE (el.ct_status='Rejected' OR el.hod_status='Rejected')
+              AND COALESCE(el.is_year_back,false)=false
+            ORDER BY s.student_id, sub.subject_id, s.usn
+            LIMIT $1 OFFSET $2`, [limit, offset]
+        ))
+      }
+    }
 
     res.json({
       records: rows.map(row => ({
-        usn: row.usn,
-        name: row.name,
+        usn:         row.usn,
+        name:        row.name,
         subjectCode: row.subject_code,
-        attendance: Number(row.attendance) || 0,
-        marks: Number(row.marks) || 0,
+        attendance:  Number(row.attendance) || 0,
+        marks:       Number(row.marks)      || 0,
       })),
       pagination: {
         page, limit, total,
