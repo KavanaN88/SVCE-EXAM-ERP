@@ -139,6 +139,26 @@ export function DashboardPage() {
     }
   }
 
+  const analyticsRows = analytics
+    ? [
+      {
+        label: 'Eligible',
+        pct: analytics.eligible,
+        barPct: analytics.eligible,
+      },
+      {
+        label: 'Medical Review',
+        pct: analytics.medicalPending,
+        barPct: analytics.medicalPending,
+      },
+      {
+        label: 'Not Eligible',
+        pct: analytics.notEligible,
+        barPct: analytics.notEligible,
+      },
+    ]
+    : []
+
   const ann = announcements[slide]
 
   /* ── Timeline edit handlers ──────────────────────────────────────────── */
@@ -348,73 +368,32 @@ export function DashboardPage() {
               </span>
             )}
           </div>
-          <div className="dash-donut-wrap">
-            {analytics === null && (
+          <div className="dash-analytics">
+            {analyticsRows.map(({ label, pct, barPct }) => (
+              <button
+                type="button"
+                className={`dash-bar-col dash-bar-clickable ${selectedAnalytics === label ? 'selected' : ''
+                  }`}
+                key={label}
+                onClick={() => openAnalyticsDetails(label, 1)}
+                aria-label={`View ${label} student records`}
+              >
+                <span className="dash-bar-pct">{pct}%</span>
+
+                <div className="dash-bar-track">
+                  <div
+                    className="dash-bar-fill"
+                    style={{ height: `${Math.min(barPct, 100)}%` }}
+                  />
+                </div>
+
+                <span className="dash-bar-label">{label}</span>
+              </button>
+            ))}
+
+            {!analyticsRows.length && (
               <p className="dash-empty">Loading...</p>
             )}
-            {analytics !== null && analytics.totalStudents === 0 && (
-              <svg viewBox="0 0 200 200" style={{ width: '100%', maxWidth: 200 }}>
-                <circle cx="100" cy="100" r="70" fill="none" stroke="#e5e7eb" strokeWidth="30" />
-                <text x="100" y="100" textAnchor="middle" dominantBaseline="middle" fontSize="13" fill="#9ca3af">No approved records yet</text>
-              </svg>
-            )}
-            {analytics !== null && analytics.totalStudents > 0 && (() => {
-              const CIRCUMFERENCE = 2 * Math.PI * 70
-              const segments = [
-                { label: 'Eligible',     color: '#269C70', pct: analytics.eligiblePct,    count: analytics.eligible },
-                { label: 'Year-Back',    color: '#E7A23C', pct: analytics.yearBackPct,    count: analytics.yearBack },
-                { label: 'Not Eligible', color: '#E47F6A', pct: analytics.notEligiblePct, count: analytics.notEligible },
-              ]
-              let cumulativeDash = 0
-              return (
-                <>
-                  <svg viewBox="0 0 200 200" style={{ width: '100%', maxWidth: 200 }}>
-                    <circle cx="100" cy="100" r="70" fill="none" stroke="#f3f4f6" strokeWidth="30" />
-                    {segments.map(({ label, color, pct }) => {
-                      const dashLen = (pct / 100) * CIRCUMFERENCE
-                      const offset = -cumulativeDash
-                      cumulativeDash += dashLen
-                      return (
-                        <circle
-                          key={label}
-                          cx="100"
-                          cy="100"
-                          r="70"
-                          fill="none"
-                          stroke={color}
-                          strokeWidth="30"
-                          strokeDasharray={`${dashLen} ${CIRCUMFERENCE}`}
-                          strokeDashoffset={offset}
-                          strokeLinecap="butt"
-                          style={{ transformOrigin: '100px 100px', transform: 'rotate(-90deg)', cursor: 'pointer' }}
-                          onClick={() => openAnalyticsDetails(label, 1)}
-                        />
-                      )
-                    })}
-                    <text x="100" y="95" textAnchor="middle" dominantBaseline="middle" fontSize="22" fontWeight="700" fill="var(--text)">{analytics.totalStudents.toLocaleString()}</text>
-                    <text x="100" y="114" textAnchor="middle" dominantBaseline="middle" fontSize="11" fill="var(--muted)">Students</text>
-                  </svg>
-                  <div className="dash-donut-legend">
-                    {segments.map(({ label, color, pct, count }) => (
-                      <div
-                        key={label}
-                        className="dash-donut-legend-row"
-                        onClick={() => openAnalyticsDetails(label, 1)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') openAnalyticsDetails(label, 1) }}
-                        aria-label={`View ${label} student records`}
-                      >
-                        <span className="dash-donut-dot" style={{ background: color }} />
-                        <span className="dash-donut-label">{label}</span>
-                        <span className="dash-donut-count">{count}</span>
-                        <span className="dash-donut-pct">{pct}%</span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )
-            })()}
           </div>
         </section>
       </div>
