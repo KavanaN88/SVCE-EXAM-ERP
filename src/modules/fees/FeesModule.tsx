@@ -1,3 +1,4 @@
+import './fees.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
 import {
@@ -18,24 +19,28 @@ import {
   FilterDialog,
 } from './Overlays'
 import { amount, emptyFilters, exportRecords, type Student } from './model'
-import { getFeeRecords, getFeeSummary, type FeeSummary } from '../../services/feesService'
+import {
+  getFeeRecords,
+  sendFeeNotification,
+} from '../../services/feesService'
+
 
 /** Stat summary from the current records */
 function useFeeStats(records: Student[]) {
   return useMemo(() => {
-    const paid    = records.filter(r => r.status === 'Paid')
+    const paid = records.filter(r => r.status === 'Paid')
     const pending = records.filter(r => r.status === 'Pending')
     const overdue = records.filter(r => r.status === 'Overdue')
-    const toLakh  = (n: number) => `₹${(n / 100_000).toFixed(2)}L`
+    const toLakh = (n: number) => `₹${(n / 100_000).toFixed(2)}L`
     return {
-      paidCount:   paid.length,
-      paidAmt:     toLakh(paid.reduce((s, r) => s + amount(r.paid), 0)),
+      paidCount: paid.length,
+      paidAmt: toLakh(paid.reduce((s, r) => s + amount(r.paid), 0)),
       pendingCount: pending.length,
-      pendingBal:  toLakh(pending.reduce((s, r) => s + amount(r.balance), 0)),
+      pendingBal: toLakh(pending.reduce((s, r) => s + amount(r.balance), 0)),
       overdueCount: overdue.length,
-      overdueBal:  toLakh(overdue.reduce((s, r) => s + amount(r.balance), 0)),
-      total:       records.length,
-      totalFees:   toLakh(records.reduce((s, r) => s + amount(r.fee), 0)),
+      overdueBal: toLakh(overdue.reduce((s, r) => s + amount(r.balance), 0)),
+      total: records.length,
+      totalFees: toLakh(records.reduce((s, r) => s + amount(r.fee), 0)),
     }
   }, [records])
 }
@@ -48,7 +53,7 @@ export function FeesModule({ onNavigate: _onNavigate }: { onNavigate?: (m: strin
   const [filters, setFilters] = useState({ ...emptyFilters })
   const [sort, setSort] = useState({ ...emptyFilters })
   const [date, setDate] = useState(new Date(2026, 10, 20))
-  const [academicYear, setAcademicYear] = useState('2025–26')
+  const [academicYear, setAcademicYear] = useState('2024–25')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [allRows, setAllRows] = useState<Student[]>([])
@@ -62,15 +67,49 @@ export function FeesModule({ onNavigate: _onNavigate }: { onNavigate?: (m: strin
 
   /* ── Fetch from backend ───────────────────────────────────────────────── */
   useEffect(() => {
-    setLoading(true)
-    getFeeRecords(query, filters, sort)
-      .then(data => setAllRows(data))
-      .catch(() => setAllRows([]))
-      .finally(() => setLoading(false))
-  }, [query, filters, sort])
+    let cancelled = false
+
+    async function loadFeeRecords() {
+      setLoading(true)
+
+      try {
+        const data = await getFeeRecords(
+          query,
+          filters,
+          sort,
+          academicYear,
+        )
+
+        if (!cancelled) {
+          setAllRows(data)
+        }
+      } catch (error) {
+        console.error('Failed to load fee records:', error)
+
+        if (!cancelled) {
+          setAllRows([])
+          showToast('Unable to load fee records. Check the backend and database.')
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadFeeRecords()
+
+    return () => {
+      cancelled = true
+    }
+  }, [query, filters, sort, academicYear])
+
 
   /* Reset page when filters change */
-  useEffect(() => { setPage(1) }, [query, filters, sort])
+  useEffect(() => {
+    setPage(1)
+    setSelected(new Set())
+  }, [query, filters, sort, academicYear])
 
   /* Close notify dropdown on outside click */
   useEffect(() => {
@@ -82,12 +121,54 @@ export function FeesModule({ onNavigate: _onNavigate }: { onNavigate?: (m: strin
   }, [])
 
   /* ── Derived data ──────────────────────────────────────────────────────── */
-  const stats   = useFeeStats(allRows)
+  const stats = useFeeStats(allRows)
 
   const PAGE_SIZE = 10
-  const pageRows  = useMemo(() => allRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [allRows, page])
+  const pageRows = useMemo(() => allRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [allRows, page])
 
   const selectedStudents = allRows.filter(r => selected.has(r.usn))
+  const handleSelectedNotification = async (
+    type: 'student' | 'classteacher' | 'all',
+  ) => {
+    const targets =
+      type === 'all'
+        ? allRows.filter(row => row.status !== 'Paid')
+        : selectedStudents.filter(row => row.status !== 'Paid')
+
+    if (!targets.length) {
+      showToast('No unpaid students to notify.')
+      return
+    }
+
+    try {
+      await sendFeeNotification(
+        targets.map(row => row.usn),
+        type,
+      )
+
+      showToast(`Notification request sent for ${targets.length} student(s).`)
+      setNotifyOpen(false)
+    } catch (error) {
+      console.error(error)
+      showToast('Could not send notification request.')
+    }
+  }
+
+  const handleIndividualReminder = async () => {
+    if (!reminder) return
+
+    try {
+      await sendFeeNotification([reminder.usn], 'student')
+      showToast(`Notification request sent for ${reminder.name}.`)
+    } catch (error) {
+      console.error(error)
+      showToast('Could not send notification request.')
+    } finally {
+      setReminder(null)
+      setOverlay(null)
+    }
+  }
+
   const allOnPageSelected = pageRows.length > 0 && pageRows.every(r => selected.has(r.usn))
 
   /* ── Selection helpers ─────────────────────────────────────────────────── */
@@ -150,13 +231,17 @@ export function FeesModule({ onNavigate: _onNavigate }: { onNavigate?: (m: strin
                 </Button>
                 {notifyOpen && (
                   <div className="fees-notify-menu" role="menu">
-                    {['Notify Students', 'Notify Class Teachers', 'Notify All'].map(label => (
+                    {[
+                      { label: 'Notify Students', type: 'student' as const },
+                      { label: 'Notify Class Teachers', type: 'classteacher' as const },
+                      { label: 'Notify All Unpaid Students', type: 'all' as const },
+                    ].map(item => (
                       <button
-                        key={label}
+                        key={item.type}
                         role="menuitem"
-                        onClick={() => { setNotifyOpen(false); showToast(`${label} — reminder sent for ${selected.size} student(s).`) }}
+                        onClick={() => handleSelectedNotification(item.type)}
                       >
-                        {label}
+                        {item.label}
                       </button>
                     ))}
                   </div>
@@ -286,7 +371,7 @@ export function FeesModule({ onNavigate: _onNavigate }: { onNavigate?: (m: strin
           title="Send Fee Reminder"
           message={`Send a fee reminder to ${reminder.name} (${reminder.usn})? Balance: ${reminder.balance}.`}
           confirmLabel="Send Reminder"
-          onConfirm={() => { setReminder(null); setOverlay(null); showToast(`Reminder sent to ${reminder.name}.`) }}
+          onConfirm={handleIndividualReminder}
           onClose={() => { setReminder(null); setOverlay(null) }}
         />
       )}

@@ -12,34 +12,73 @@ import {
   getAnnouncements,
   getTimeline,
   getAnalytics,
+  getAllAnnouncements,
+  updateAnnouncement,
+  getAnalyticsDetails,
   updateTimeline,
+  type AnalyticsStudent,
+  type AnalyticsDetailsResponse,
   type Announcement,
   type TimelineEvent,
   type AnalyticsSummary,
 } from '../../services/dashboardService'
 import './dashboard.css'
 
+
+
 export function DashboardPage() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
-  const [timelineFull, setTimelineFull]   = useState<TimelineEvent[]>([])
-  const [analytics, setAnalytics]         = useState<AnalyticsSummary | null>(null)
-  const [academicYear, setAcademicYear]   = useState('2025–26')
-  const [slide, setSlide]                 = useState(0)
-  const [timelineOpen, setTimeline]       = useState(false)
+  const [timelineFull, setTimelineFull] = useState<TimelineEvent[]>([])
+  const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null)
+  /* Analytics student details */
+  const [selectedAnalytics, setSelectedAnalytics] =
+    useState<string | null>(null)
+
+  const [analyticsStudents, setAnalyticsStudents] =
+    useState<AnalyticsStudent[]>([])
+
+  const [analyticsPage, setAnalyticsPage] = useState(1)
+
+  const [analyticsPagination, setAnalyticsPagination] =
+    useState<AnalyticsDetailsResponse['pagination']>({
+      page: 1,
+      limit: 10,
+      total: 0,
+      totalPages: 0,
+    })
+
+  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+
+  const [analyticsError, setAnalyticsError] = useState('')
+
+  const [academicYear, setAcademicYear] = useState('2025–26')
+  const [slide, setSlide] = useState(0)
+  const [timelineOpen, setTimeline] = useState(false)
   const { message: toast, show: showToast } = useToast(2800)
 
+  // for showing all the announcement
+  const [showAllEvents, setShowAllEvents] = useState(false)
+  const [allEvents, setAllEvents] = useState<Announcement[]>([])
+  const [eventEditingId, setEventEditingId] = useState<number | null>(null)
+  const [eventTitle, setEventTitle] = useState('')
+  const [eventBody, setEventBody] = useState('')
+  const [eventDeadline, setEventDeadline] = useState('')
+  const [eventSaving, setEventSaving] = useState(false)
+  const [eventError, setEventError] = useState('')
+
+
   /* Timeline edit state */
-  const [editingId, setEditingId]       = useState<number | null>(null)
-  const [editTitle, setEditTitle]       = useState('')
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editTitle, setEditTitle] = useState('')
   const [editDescription, setEditDescription] = useState('')
-  const [editDate, setEditDate]         = useState('')
-  const [editSaving, setEditSaving]     = useState(false)
-  const [editError, setEditError]       = useState('')
+  const [editDate, setEditDate] = useState('')
+  const [editSaving, setEditSaving] = useState(false)
+  const [editError, setEditError] = useState('')
 
   useEffect(() => {
-    getAnnouncements().then(setAnnouncements).catch(() => {})
-    getTimeline().then(setTimelineFull).catch(() => {})
-    getAnalytics().then(setAnalytics).catch(() => {})
+    getAnnouncements().then(setAnnouncements).catch(() => { })
+    getTimeline().then(setTimelineFull).catch(() => { })
+    getAnalytics().then(setAnalytics).catch(() => { })
   }, [])
 
   useEffect(() => { setSlide(0) }, [announcements])
@@ -55,13 +94,68 @@ export function DashboardPage() {
   const nextSlide = () => setSlide(s => (s + 1) % Math.max(announcements.length, 1))
 
   const timelineShort = timelineFull.slice(0, 3)
+  /* ── Analytics click and pagination handlers ── */
+
+  const openAnalyticsDetails = async (
+    type: string,
+    page = 1
+  ) => {
+    setSelectedAnalytics(type)
+    setAnalyticsPage(page)
+    setAnalyticsLoading(true)
+    setAnalyticsError('')
+    setAnalyticsStudents([])
+
+    try {
+      const result = await getAnalyticsDetails(type, page)
+
+      setAnalyticsStudents(result.records)
+      setAnalyticsPagination(result.pagination)
+    } catch (error) {
+      console.error('Analytics details error:', error)
+      setAnalyticsError('Unable to load student records.')
+    } finally {
+      setAnalyticsLoading(false)
+    }
+  }
+
+  const closeAnalyticsDetails = () => {
+    setSelectedAnalytics(null)
+    setAnalyticsStudents([])
+    setAnalyticsPage(1)
+    setAnalyticsError('')
+  }
+
+  const changeAnalyticsPage = (page: number) => {
+    if (
+      page < 1 ||
+      page > analyticsPagination.totalPages ||
+      analyticsLoading
+    ) return
+
+    if (selectedAnalytics) {
+      openAnalyticsDetails(selectedAnalytics, page)
+    }
+  }
 
   const analyticsRows = analytics
     ? [
-        { label: 'Eligible',              pct: analytics.eligible,       barPct: 100 },
-        { label: 'Medical Review',         pct: analytics.medicalPending, barPct: (analytics.medicalPending / analytics.eligible) * 100 },
-        { label: 'Not Eligible',           pct: analytics.notEligible,    barPct: (analytics.notEligible / analytics.eligible) * 100 },
-      ]
+      {
+        label: 'Eligible',
+        pct: analytics.eligible,
+        barPct: analytics.eligible,
+      },
+      {
+        label: 'Medical Review',
+        pct: analytics.medicalPending,
+        barPct: analytics.medicalPending,
+      },
+      {
+        label: 'Not Eligible',
+        pct: analytics.notEligible,
+        barPct: analytics.notEligible,
+      },
+    ]
     : []
 
   const ann = announcements[slide]
@@ -81,31 +175,98 @@ export function DashboardPage() {
 
   const handleTimelineSave = async () => {
     if (editingId === null) return
-    setEditError('')
+
     if (!editTitle.trim()) {
       setEditError('Title is required.')
       return
     }
-    if (!editDate || isNaN(Date.parse(editDate))) {
-      setEditError('A valid date is required.')
+
+    if (!editDate || !/^\d{4}-\d{2}-\d{2}$/.test(editDate)) {
+      setEditError('Please select a valid date.')
       return
     }
+
     setEditSaving(true)
+    setEditError('')
+
     try {
+      // Save changes to PostgreSQL through backend API
       await updateTimeline(editingId, {
         title: editTitle.trim(),
-        description: editDescription,
+        description: editDescription.trim(),
         event_date: editDate,
       })
-      await getTimeline().then(setTimelineFull)
+
+      // Fetch latest data from database
+      const updatedTimeline = await getTimeline()
+
+      setTimelineFull(updatedTimeline)
       setEditingId(null)
-      showToast('Timeline updated')
-    } catch {
-      setEditError('Update failed. Please try again.')
+
+      showToast('Timeline updated successfully!')
+    } catch (error) {
+      console.error('Timeline update failed:', error)
+      setEditError('Unable to save changes. Please try again.')
     } finally {
       setEditSaving(false)
     }
   }
+
+  const openAllEvents = async () => {
+    setShowAllEvents(true)
+    setEventError('')
+
+    try {
+      const data = await getAllAnnouncements()
+      setAllEvents(data)
+    } catch {
+      setEventError('Unable to load events. Please try again.')
+    }
+  }
+
+  const startEventEdit = (event: Announcement) => {
+    setEventEditingId(event.id)
+    setEventTitle(event.title)
+    setEventBody(event.body)
+    setEventDeadline(event.deadline || '')
+    setEventError('')
+  }
+
+  const saveEvent = async () => {
+    if (eventEditingId === null) return
+
+    if (!eventTitle.trim()) {
+      setEventError('Event title is required.')
+      return
+    }
+
+    setEventSaving(true)
+    setEventError('')
+
+    try {
+      const updated = await updateAnnouncement(eventEditingId, {
+        title: eventTitle.trim(),
+        body: eventBody,
+        deadline: eventDeadline,
+      })
+
+      setAllEvents(prev =>
+        prev.map(event => event.id === updated.id ? updated : event)
+      )
+
+      setAnnouncements(prev =>
+        prev.map(event => event.id === updated.id ? updated : event)
+      )
+
+      setEventEditingId(null)
+      showToast('Event updated successfully')
+    } catch {
+      setEventError('Unable to save event. Please try again.')
+    } finally {
+      setEventSaving(false)
+    }
+  }
+
 
   return (
     <div className="page-wrapper">
@@ -137,7 +298,7 @@ export function DashboardPage() {
             <strong>{ann.title}</strong>
             <p>{ann.body}</p>
           </div>
-          <button className="dash-carousel-view" onClick={() => showToast(ann.title)}>View</button>
+          <button className="dash-carousel-view" onClick={openAllEvents}>View All</button>
           <button className="dash-carousel-arrow" aria-label="Next" onClick={nextSlide}>
             <ChevronRight size={16} />
           </button>
@@ -153,6 +314,7 @@ export function DashboardPage() {
           </div>
         </div>
       )}
+
 
       {/* Two-panel row */}
       <div className="dash-grid">
@@ -179,7 +341,10 @@ export function DashboardPage() {
                 <button
                   className="btn btn-ghost btn-sm"
                   style={{ marginLeft: 'auto', fontSize: 11 }}
-                  onClick={() => { setTimeline(true); setTimeout(() => startEdit(item), 50) }}
+                  onClick={() => {
+                    setTimeline(true)
+                    startEdit(item)
+                  }}
                   title="Edit this event"
                 >
                   Edit
@@ -204,83 +369,154 @@ export function DashboardPage() {
           </div>
           <div className="dash-analytics">
             {analyticsRows.map(({ label, pct, barPct }) => (
-              <div className="dash-bar-col" key={label}>
+              <button
+                type="button"
+                className={`dash-bar-col dash-bar-clickable ${selectedAnalytics === label ? 'selected' : ''
+                  }`}
+                key={label}
+                onClick={() => openAnalyticsDetails(label, 1)}
+                aria-label={`View ${label} student records`}
+              >
                 <span className="dash-bar-pct">{pct}%</span>
-                <div className="dash-bar-track" role="img" aria-label={`${label}: ${pct}%`}>
-                  <div className="dash-bar-fill" style={{ height: `${barPct}%` }} />
+
+                <div className="dash-bar-track">
+                  <div
+                    className="dash-bar-fill"
+                    style={{ height: `${Math.min(barPct, 100)}%` }}
+                  />
                 </div>
+
                 <span className="dash-bar-label">{label}</span>
-              </div>
+              </button>
             ))}
-            {!analyticsRows.length && <p className="dash-empty">Loading…</p>}
+
+            {!analyticsRows.length && (
+              <p className="dash-empty">Loading...</p>
+            )}
           </div>
         </section>
       </div>
 
-      {/* Timeline modal */}
-      {timelineOpen && (
+      {/* All Events Modal */}
+      {showAllEvents && (
         <div
           className="ds-modal-backdrop"
-          onMouseDown={() => { setTimeline(false); setEditingId(null) }}
+          onMouseDown={() => {
+            setShowAllEvents(false)
+            setEventEditingId(null)
+          }}
           role="presentation"
         >
           <div
             className="ds-modal"
-            style={{ width: 'min(480px, 94vw)' }}
+            style={{ width: 'min(650px, 94vw)' }}
             onMouseDown={e => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
-            aria-labelledby="tl-modal-title"
           >
             <div className="ds-modal-header">
-              <span className="ds-modal-title" id="tl-modal-title">
-                <CalendarDays size={16} style={{ marginRight: 8, verticalAlign: 'middle' }} />
-                Timeline
-              </span>
-              <button className="ds-modal-close" onClick={() => { setTimeline(false); setEditingId(null) }} aria-label="Close">×</button>
+              <span className="ds-modal-title">All Events & Announcements</span>
+              <button
+                className="ds-modal-close"
+                onClick={() => {
+                  setShowAllEvents(false)
+                  setEventEditingId(null)
+                }}
+              >
+                ×
+              </button>
             </div>
-            <div className="ds-modal-body" style={{ padding: '8px 24px 20px' }}>
-              {timelineFull.map((item, i) => (
-                <div key={item.event_id ?? i}>
-                  <div className="dash-modal-item">
-                    <div className="dash-modal-date">
-                      <span className="dash-tl-month">{item.month}</span>
-                      <span className="dash-tl-day">{item.day}</span>
-                      <span className="dash-tl-dow">{item.weekday}</span>
+
+            <div className="ds-modal-body" style={{ padding: 20 }}>
+              {eventError && (
+                <p style={{ color: 'var(--danger)' }}>{eventError}</p>
+              )}
+
+              {!allEvents.length && !eventError && (
+                <p className="dash-empty">No events available.</p>
+              )}
+
+              {allEvents.map(event => (
+                <div
+                  key={event.id}
+                  style={{
+                    padding: 14,
+                    borderBottom: '1px solid var(--border)',
+                  }}
+                >
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                  }}>
+                    <div>
+                      <strong>{event.title}</strong>
+                      <p style={{ color: 'var(--muted)', fontSize: 13 }}>
+                        {event.body}
+                      </p>
+                      <small style={{ color: 'var(--muted)' }}>
+                        Deadline: {event.deadline || 'Not specified'}
+                      </small>
                     </div>
-                    <span className="dash-modal-dot" aria-hidden="true" />
-                    <div style={{ flex: 1 }}>
-                      <strong style={{ fontSize: 14, display: 'block', marginBottom: 2 }}>{item.title}</strong>
-                      <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.4 }}>{item.description}</p>
-                    </div>
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => startEdit(item)}
-                      title="Edit this event"
+
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => startEventEdit(event)}
                     >
                       Edit
-                    </button>
+                    </Button>
                   </div>
-                  {editingId !== null && editingId === item.event_id && (
-                    <div style={{ padding: '10px 0 10px 14px', borderBottom: '1px dashed var(--border)', display: 'grid', gap: 8, marginBottom: 6 }}>
-                      <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
-                        Title *
-                        <input className="ds-select sm" value={editTitle} onChange={e => setEditTitle(e.target.value)} />
-                      </label>
-                      <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
-                        Date *
-                        <input className="ds-select sm" type="date" value={editDate} onChange={e => setEditDate(e.target.value)} />
-                      </label>
-                      <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
-                        Description
-                        <input className="ds-select sm" value={editDescription} onChange={e => setEditDescription(e.target.value)} />
-                      </label>
-                      {editError && <span style={{ fontSize: 12, color: 'var(--danger, #c0392b)' }}>{editError}</span>}
+
+                  {eventEditingId === event.id && (
+                    <div style={{
+                      display: 'grid',
+                      gap: 10,
+                      marginTop: 14,
+                    }}>
+                      <input
+                        className="ds-select sm"
+                        value={eventTitle}
+                        onChange={e => setEventTitle(e.target.value)}
+                        placeholder="Event title"
+                      />
+
+                      <textarea
+                        className="ds-select sm"
+                        value={eventBody}
+                        onChange={e => setEventBody(e.target.value)}
+                        placeholder="Event description"
+                        rows={3}
+                      />
+
+                      <input
+                        className="ds-select sm"
+                        type="date"
+                        value={eventDeadline}
+                        onChange={e => setEventDeadline(e.target.value)}
+                      />
+
+                      {eventError && (
+                        <p style={{ color: 'var(--danger)', fontSize: 12 }}>
+                          {eventError}
+                        </p>
+                      )}
+
                       <div style={{ display: 'flex', gap: 8 }}>
-                        <Button variant="primary" size="sm" disabled={editSaving} onClick={handleTimelineSave}>
-                          {editSaving ? 'Saving…' : 'Save'}
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={eventSaving}
+                          onClick={saveEvent}
+                        >
+                          {eventSaving ? 'Saving...' : 'Save Changes'}
                         </Button>
-                        <Button variant="secondary" size="sm" onClick={() => setEditingId(null)}>
+
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setEventEditingId(null)}
+                        >
                           Cancel
                         </Button>
                       </div>
@@ -293,7 +529,249 @@ export function DashboardPage() {
         </div>
       )}
 
-      <Toast message={toast} />
-    </div>
-  )
-}
+      {/* Analytics Student Details Panel */}
+      {selectedAnalytics && (
+        <div
+          className="analytics-modal-overlay"
+          onClick={closeAnalyticsDetails}
+        >
+          <section
+            className="content-panel analytics-details-panel"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="panel-header analytics-details-header">
+
+              <div>
+                <span className="panel-title">
+                  {selectedAnalytics} Students
+                </span>
+
+                <p className="analytics-details-subtitle">
+                  Student-wise subject eligibility details
+                </p>
+              </div>
+
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={closeAnalyticsDetails}
+              >
+                ✕ Close
+              </button>
+
+            </div>
+
+            <div className="analytics-details-content">
+
+              {analyticsLoading && (
+                <p className="dash-empty">
+                  Loading student records...
+                </p>
+              )}
+
+              {analyticsError && (
+                <p className="analytics-error">
+                  {analyticsError}
+                </p>
+              )}
+
+              {!analyticsLoading &&
+                !analyticsError &&
+                analyticsStudents.length === 0 && (
+                  <p className="dash-empty">
+                    No students found for this category.
+                  </p>
+                )}
+
+              {!analyticsLoading &&
+                !analyticsError &&
+                analyticsStudents.length > 0 && (
+
+                  <div className="analytics-table-wrapper">
+
+                    <table className="analytics-student-table">
+
+                      <thead>
+                        <tr>
+                          <th>Sl. No.</th>
+                          <th>USN</th>
+                          <th>Student Name</th>
+                          <th>Subject Code</th>
+                          <th>Attendance</th>
+                          <th>Marks</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {analyticsStudents.map((student, index) => (
+                          <tr key={`${student.usn}-${student.subjectCode}`}>
+                            <td>
+                              {(analyticsPage - 1) * 10 + index + 1}
+                            </td>
+
+                            <td>{student.usn}</td>
+
+                            <td>{student.name}</td>
+
+                            <td>{student.subjectCode}</td>
+
+                            <td>
+                              {student.attendance.toFixed(1)}%
+                            </td>
+
+                            <td>
+                              {student.marks.toFixed(1)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+
+                    </table>
+
+                  </div>
+                )}
+
+              {/* Pagination */}
+              {!analyticsLoading &&
+                analyticsPagination.totalPages > 0 && (
+
+                  <div className="analytics-pagination">
+
+                    <span className="analytics-page-info">
+                      Showing {
+                        (analyticsPage - 1) * 10 + 1
+                      }–{
+                        Math.min(
+                          analyticsPage * 10,
+                          analyticsPagination.total
+                        )
+                      } of {analyticsPagination.total} records
+                    </span>
+
+                    <div className="analytics-page-controls">
+
+                      <button
+                        className="analytics-page-btn"
+                        disabled={analyticsPage <= 1 || analyticsLoading}
+                        onClick={() => changeAnalyticsPage(analyticsPage - 1)}
+                      >
+                        Previous
+                      </button>
+
+                      <span className="analytics-page-number">
+                        {analyticsPage} / {analyticsPagination.totalPages}
+                      </span>
+
+                      <button
+                        className="analytics-page-btn"
+                        disabled={
+                          analyticsPage >= analyticsPagination.totalPages ||
+                          analyticsLoading
+                        }
+                        onClick={() => changeAnalyticsPage(analyticsPage + 1)}
+                      >
+                        Next
+                      </button>
+
+                    </div>
+
+                  </div>
+                )}
+
+            </div>
+          </section>
+          </div>
+      )}
+
+
+          {/* Timeline modal */}
+          {timelineOpen && (
+            <div
+              className="ds-modal-backdrop"
+              onMouseDown={() => { setTimeline(false); setEditingId(null) }}
+              role="presentation"
+            >
+              <div
+                className="ds-modal"
+                style={{ width: 'min(480px, 94vw)' }}
+                onMouseDown={e => e.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="tl-modal-title"
+              >
+                <div className="ds-modal-header">
+                  <span className="ds-modal-title" id="tl-modal-title">
+                    <CalendarDays size={16} style={{ marginRight: 8, verticalAlign: 'middle' }} />
+                    Timeline
+                  </span>
+                  <button className="ds-modal-close" onClick={() => { setTimeline(false); setEditingId(null) }} aria-label="Close">×</button>
+                </div>
+                <div className="ds-modal-body" style={{ padding: '8px 24px 20px' }}>
+                  {timelineFull.map((item, i) => (
+                    <div key={item.event_id ?? i}>
+                      <div className="dash-modal-item">
+                        <div className="dash-modal-date">
+                          <span className="dash-tl-month">{item.month}</span>
+                          <span className="dash-tl-day">{item.day}</span>
+                          <span className="dash-tl-dow">{item.weekday}</span>
+                        </div>
+                        <span className="dash-modal-dot" aria-hidden="true" />
+                        <div style={{ flex: 1 }}>
+                          <strong style={{ fontSize: 14, display: 'block', marginBottom: 2 }}>{item.title}</strong>
+                          <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.4 }}>{item.description}</p>
+                        </div>
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => startEdit(item)}
+                          title="Edit this event"
+                        >
+                          Edit
+                        </button>
+                      </div>
+                      {editingId !== null && editingId === item.event_id && (
+                        <div style={{ padding: '10px 0 10px 14px', borderBottom: '1px dashed var(--border)', display: 'grid', gap: 8, marginBottom: 6 }}>
+                          <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
+                            Title *
+                            <input className="ds-select sm" value={editTitle} onChange={e => setEditTitle(e.target.value)} />
+                          </label>
+                          <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
+                            Date *
+                            <input className="ds-select sm" type="date" value={editDate} onChange={e => setEditDate(e.target.value)} />
+                          </label>
+                          <label style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
+                            Description
+                            <textarea
+                              className="ds-select sm"
+                              value={editDescription}
+                              onChange={e => setEditDescription(e.target.value)}
+                              placeholder="Enter event description"
+                              rows={4}
+                              style={{ resize: 'vertical', minHeight: 85 }}
+                            />
+                          </label>
+                          {editError && <span style={{ fontSize: 12, color: 'var(--danger, #c0392b)' }}>{editError}</span>}
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={editSaving}
+                              onClick={handleTimelineSave}
+                            >
+                              {editSaving ? 'Saving...' : 'Save Changes'}
+                            </Button>
+                            <Button variant="secondary" size="sm" onClick={() => setEditingId(null)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <Toast message={toast} />
+        </div>
+      )
+      }

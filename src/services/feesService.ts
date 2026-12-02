@@ -1,82 +1,81 @@
-/**
- * feesService.ts
- *
- * [DRAFT — pending backend review]
- * Wraps the existing fees mock data (records.json) behind a service interface.
- * When USE_MOCKS is false, calls real backend endpoints.
- */
-import { USE_MOCKS, apiFetch } from './api'
+import { apiFetch } from './api'
 import type { Student, Filters } from '../modules/fees/model'
 
-export type { Student as FeeRecord }
+export type FeeRecord = Student
 
 export type FeeSummary = {
-  paidCount:    number
-  paidAmount:   number   // in rupees
+  paidCount: number
+  paidAmount: number
   pendingCount: number
   pendingBalance: number
   overdueCount: number
   overdueBalance: number
-  totalCount:   number
-  totalFees:    number
+  totalCount: number
+  totalFees: number
 }
 
-/* ── Service functions ───────────────────────────────────────────────────── */
+export type FeeSort = {
+  sortBy: string
+  sortOrder: 'asc' | 'desc'
+}
 
-/**
- * GET /fees/records?sem=&sec=&status=&search=
- * Returns student fee records, optionally filtered.
- */
 export async function getFeeRecords(
-  query: string,
+  search: string,
   filters: Filters,
   sort: Filters,
+  academicYear: string,
 ): Promise<Student[]> {
-  if (USE_MOCKS) {
-    // Delegate to the existing in-module function so we don't duplicate logic
-    const { selectRecords } = await import('../modules/fees/model')
-    return selectRecords(query, filters, sort)
-  }
+  const sortEntry = Object.entries(sort).find(
+    ([, direction]) => direction === 'asc' || direction === 'desc',
+  )
+
+  const sortBy = sortEntry?.[0] || 'usn'
+  const sortOrder = sortEntry?.[1] || 'asc'
+
   return apiFetch<Student[]>('/fees/records', {
-    params: { search: query, ...filters },
+    params: {
+      search,
+      sem: filters.sem,
+      sec: filters.sec,
+      status: filters.status,
+      academicYear: academicYear.replace('–', '-'),
+      sortBy,
+      sortOrder,
+    },
   })
 }
 
-/**
- * GET /fees/summary
- * Returns aggregated fee statistics.
- */
+// export async function getFeeRecords(
+//   search: string,
+//   filters: Filters,
+//   sort: FeeSort,
+//   academicYear: string,
+// ): Promise<Student[]> {
+//   return apiFetch<Student[]>('/fees/records', {
+//     params: {
+//       search,
+//       sem: filters.sem,
+//       sec: filters.sec,
+//       status: filters.status,
+//       academicYear: academicYear.replace('–', '-'),
+//       sortBy: sort.sortBy,
+//       sortOrder: sort.sortOrder,
+//     },
+//   })
+// }
+
+
+
 export async function getFeeSummary(): Promise<FeeSummary> {
-  if (USE_MOCKS) {
-    // Derive from mock data
-    const { records } = await import('../modules/fees/model')
-    const amount = (v: string) => Number(v.replace(/[^\d]/g, ''))
-    return {
-      paidCount:      records.filter(r => r.status === 'Paid').length,
-      paidAmount:     records.reduce((s, r) => s + amount(r.paid), 0),
-      pendingCount:   records.filter(r => r.status === 'Pending').length,
-      pendingBalance: records.filter(r => r.status === 'Pending').reduce((s, r) => s + amount(r.balance), 0),
-      overdueCount:   records.filter(r => r.status === 'Overdue').length,
-      overdueBalance: records.filter(r => r.status === 'Overdue').reduce((s, r) => s + amount(r.balance), 0),
-      totalCount:     records.length,
-      totalFees:      records.reduce((s, r) => s + amount(r.fee), 0),
-    }
-  }
   return apiFetch<FeeSummary>('/fees/summary')
 }
 
-/**
- * POST /fees/notify
- * Sends fee payment reminders.
- * Body: { usns: string[], type: 'student' | 'classteacher' | 'all' }
- */
 export async function sendFeeNotification(
   usns: string[],
   type: 'student' | 'classteacher' | 'all',
 ): Promise<void> {
-  if (USE_MOCKS) {
-    // No-op in mock mode — UI shows confirmation toast
-    return
-  }
-  return apiFetch<void>('/fees/notify', { method: 'POST', body: { usns, type } })
+  return apiFetch<void>('/fees/notify', {
+    method: 'POST',
+    body: { usns, type },
+  })
 }
