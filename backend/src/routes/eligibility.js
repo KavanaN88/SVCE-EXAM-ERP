@@ -3,21 +3,12 @@
  *
  * GET  /eligibility/records              → eligibility records (filterable)
  * GET  /eligibility/summary              → aggregated counts
- * GET  /eligibility/:studentId/documents → list student medical documents
- * POST /eligibility/:studentId/documents → upload a medical document
- * PATCH /eligibility/:studentId/:subjectId/status → change eligibility status
  * POST /eligibility/import               → transactional import of a CSV/XLSX file
  */
 const express = require('express')
 const { query, pool } = require('../db/pool')
 
 const router = express.Router()
-
-function deriveStatus(row) {
-  if (row.ct_status === 'Approved' && row.hod_status === 'Approved') return 'Eligible'
-  if (row.ct_status === 'Pending'  || row.hod_status === 'Pending')  return 'Medical Review'
-  return 'Not Eligible'
-}
 
 router.get('/records', async (req, res, next) => {
   try {
@@ -85,8 +76,7 @@ router.get('/records', async (req, res, next) => {
       attendance:  Number(r.attendance) || 0,
       internal:    Number(r.internal) || 0,
       cca:         Number(r.cca) || 0,
-      medical:     '–',
-      status:      deriveStatus(r),
+      status:      (r.ct_status === 'Approved' && r.hod_status === 'Approved') ? 'Eligible' : (r.ct_status === 'Rejected' || r.hod_status === 'Rejected') ? 'Not Eligible' : 'Pending',
       reason:      r.remarks || '–',
     }))
 
@@ -125,7 +115,6 @@ router.get('/summary', async (req, res, next) => {
       const { rows } = await query(
         `SELECT
            COUNT(*) FILTER (WHERE ct_status='Approved' AND hod_status='Approved') AS eligible,
-           COUNT(*) FILTER (WHERE ct_status='Pending'  OR hod_status='Pending')  AS medical,
            COUNT(*) FILTER (WHERE ct_status='Rejected' OR hod_status='Rejected') AS not_eligible,
            COUNT(*) AS total
          FROM eligibility_list e
@@ -138,7 +127,6 @@ router.get('/summary', async (req, res, next) => {
       const { rows: subjectRows } = await query(
         `SELECT sub.subject_name AS subject,
            COUNT(*) FILTER (WHERE e.ct_status='Approved' AND e.hod_status='Approved') AS eligible,
-           COUNT(*) FILTER (WHERE e.ct_status='Pending'  OR  e.hod_status='Pending')  AS medical_review,
            COUNT(*) FILTER (WHERE e.ct_status='Rejected' OR  e.hod_status='Rejected') AS not_eligible
          FROM eligibility_list e
          JOIN student s ON s.student_id = e.student_id
@@ -163,81 +151,15 @@ router.get('/summary', async (req, res, next) => {
     const r = rows[0]
     res.json({
       eligible:      Number(r.eligible),
-      medicalReview: Number(r.medical),
       notEligible:   Number(r.not_eligible),
       total:         Number(r.total),
       bySubject:     subjectRows.map(s => ({
         subject:       s.subject,
         eligible:      Number(s.eligible),
-        medicalReview: Number(s.medical_review),
         notEligible:   Number(s.not_eligible),
       })),
     })
   } catch (err) { next(err) }
-})
-
-/* ── GET /:studentId/documents ──────────────────────────────────────────── */
-router.get('/:studentId/documents', async (req, res, next) => {
-  try {
-    const studentId = parseInt(req.params.studentId, 10)
-    if (isNaN(studentId)) return res.status(400).json({ error: 'BAD_REQUEST', message: 'studentId must be integer' })
-    const { rows } = await query(
-      `SELECT doc_id, file_name, file_type, uploaded_at FROM medical_document WHERE student_id=$1 ORDER BY uploaded_at DESC`,
-      [studentId]
-    )
-    res.json(rows)
-  } catch (err) { next(err) }
-})
-
-/* ── PATCH /:studentId/:subjectId/status ────────────────────────────────── */
-router.patch('/:studentId/:subjectId/status', async (req, res, next) => {
-  const client = await pool.connect()
-  try {
-    const studentId = parseInt(req.params.studentId, 10)
-    const subjectId = parseInt(req.params.subjectId, 10)
-    if (isNaN(studentId) || isNaN(subjectId))
-      return res.status(400).json({ error: 'BAD_REQUEST', message: 'studentId and subjectId must be integers' })
-    const { newStatus, reason, changedBy } = req.body || {}
-    const VALID = ['Eligible', 'Medical Review', 'Not Eligible']
-    if (!VALID.includes(newStatus))
-      return res.status(400).json({ error: 'BAD_REQUEST', message: `newStatus must be one of ${VALID.join(', ')}` })
-    if (!reason || !String(reason).trim())
-      return res.status(400).json({ error: 'BAD_REQUEST', message: 'reason is required' })
-
-    await client.query('BEGIN')
-    const { rows: existing } = await client.query(
-      `SELECT ct_status, hod_status FROM eligibility_list WHERE student_id=$1 AND subject_id=$2 FOR UPDATE`,
-      [studentId, subjectId]
-    )
-    if (!existing.length) {
-      await client.query('ROLLBACK')
-      return res.status(404).json({ error: 'NOT_FOUND', message: 'eligibility record not found' })
-    }
-    const oldStatus = deriveStatus(existing[0])
-
-    let ctStatus, hodStatus, approvedAt
-    if (newStatus === 'Eligible')            { ctStatus = 'Approved'; hodStatus = 'Approved'; approvedAt = new Date() }
-    else if (newStatus === 'Medical Review') { ctStatus = 'Pending';  hodStatus = 'Pending';  approvedAt = null }
-    else                                     { ctStatus = 'Rejected'; hodStatus = 'Rejected'; approvedAt = null }
-
-    await client.query(
-      `UPDATE eligibility_list SET ct_status=$1, hod_status=$2, approved_at=$3, remarks=$4
-        WHERE student_id=$5 AND subject_id=$6`,
-      [ctStatus, hodStatus, approvedAt, String(reason).trim(), studentId, subjectId]
-    )
-    await client.query(
-      `INSERT INTO eligibility_status_log (student_id, subject_id, old_status, new_status, reason, changed_by)
-       VALUES ($1,$2,$3,$4,$5,$6)`,
-      [studentId, subjectId, oldStatus, newStatus, String(reason).trim(), changedBy || 'Unknown']
-    )
-    await client.query('COMMIT')
-    res.json({ success: true, newStatus, oldStatus })
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {})
-    next(err)
-  } finally {
-    client.release()
-  }
 })
 
 /* ── POST /eligibility/import ─────────────────────────────────────────── */
@@ -245,22 +167,6 @@ const multer = require('multer')
 const XLSX   = require('xlsx')
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
-
-/* ── POST /:studentId/documents ─────────────────────────────────────────── */
-router.post('/:studentId/documents', upload.single('file'), async (req, res, next) => {
-  try {
-    const studentId = parseInt(req.params.studentId, 10)
-    if (isNaN(studentId)) return res.status(400).json({ error: 'BAD_REQUEST', message: 'studentId must be integer' })
-    if (!req.file) return res.status(400).json({ error: 'BAD_REQUEST', message: 'file field is required' })
-    const adminId = req.body.adminId ? parseInt(req.body.adminId, 10) : null
-    const { rows } = await query(
-      `INSERT INTO medical_document (student_id, file_name, file_type, file_data, uploaded_by_admin_id)
-       VALUES ($1,$2,$3,$4,$5) RETURNING doc_id, file_name, file_type, uploaded_at`,
-      [studentId, req.file.originalname, req.file.mimetype, req.file.buffer, adminId || null]
-    )
-    res.status(201).json(rows[0])
-  } catch (err) { next(err) }
-})
 
 router.post('/import', upload.single('file'), async (req, res, next) => {
   try {
